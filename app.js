@@ -9,7 +9,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = "1.2.0";
+  var APP_VERSION = "1.2.1";
 
   function $(id) { return document.getElementById(id); }
 
@@ -363,6 +363,22 @@
     var days = [];
     for (var i = 0; i < 7; i++) days.push(addDays(first, i));
     return { first: first, last: days[6], start: dayKey(first), end: dayKey(days[6]), days: days };
+  }
+
+  // Dashboard week strip: always keep "today" as the fixed center column.
+  function centeredDayBounds(date, radius) {
+    var span = typeof radius === "number" ? radius : 3;
+    var center = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0, 0);
+    var days = [];
+    for (var i = -span; i <= span; i++) days.push(addDays(center, i));
+    return {
+      first: days[0],
+      last: days[days.length - 1],
+      start: dayKey(days[0]),
+      end: dayKey(days[days.length - 1]),
+      days: days,
+      centerIndex: span
+    };
   }
 
   function hmToMinutes(value) {
@@ -2149,7 +2165,7 @@
   }
 
   function dashboardWeekCalendarCard(nowDate, events) {
-    var bounds = weekBounds(nowDate);
+    var bounds = centeredDayBounds(nowDate, 3);
     var today = dayKey(nowDate);
     var startHour = 6;
     var endHour = 23;
@@ -2161,7 +2177,7 @@
     });
 
     var card = document.createElement("section");
-    card.className = "dashboard-calendar week-calendar";
+    card.className = "dashboard-calendar week-calendar week-calendar--today-center";
     card.setAttribute("aria-label", tr("Week") + " " + formatWeekRange(bounds));
 
     var header = document.createElement("div");
@@ -2317,8 +2333,8 @@
     setTimeout(function () {
       var focusHour = Math.max(startHour, Math.min(endHour - 3, nowDate.getHours()));
       scroll.scrollTop = Math.max(0, 54 + (focusHour - startHour) * hourHeight);
-      var todayIndex = bounds.days.findIndex(function (date) { return dayKey(date) === today; });
-      if (todayIndex > 3) scroll.scrollLeft = Math.max(0, (todayIndex - 2) * 96);
+      // Keep today locked in the horizontal center; no sideways drift.
+      scroll.scrollLeft = 0;
     }, 0);
     return card;
   }
@@ -2380,7 +2396,7 @@
         ? (nextBlock.start + " · " + nextBlock.title)
         : (dayBlocks.length ? "All blocks done" : "No blocks planned");
       var upcomingEvents = await upcomingCalendarEvents(nowD, 14, 5);
-      var currentWeekBounds = weekBounds(nowD);
+      var currentWeekBounds = centeredDayBounds(nowD, 3);
       var currentWeekEvents = await listCalendarEvents(currentWeekBounds.start, currentWeekBounds.end);
       var nextEvent = upcomingEvents.length ? upcomingEvents[0] : null;
 
