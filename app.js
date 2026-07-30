@@ -9,7 +9,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = "1.2.1";
+  var APP_VERSION = "1.2.2";
 
   function $(id) { return document.getElementById(id); }
 
@@ -1807,7 +1807,10 @@
       inner.appendChild(button);
     });
     host.appendChild(inner);
-    host.classList.toggle("is-hidden", ["settings", "vault"].indexOf(parsed.route) !== -1);
+    var hideNav = ["settings", "vault"].indexOf(parsed.route) !== -1;
+    host.classList.toggle("is-hidden", hideNav);
+    var appRoot = $("app");
+    if (appRoot) appRoot.classList.toggle("nav-hidden", hideNav);
   }
 
   function progressBar(percent, leftLabel, rightLabel) {
