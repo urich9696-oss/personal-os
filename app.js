@@ -798,62 +798,83 @@
     };
   }
 
-  function bindPressHold(el, onHold, options) {
+  function bindPressHold(el, onClick, onHold, options) {
     options = options || {};
-    var delay = options.delay || 500;
+    var holdDelay = options.delay || 500;
+    var clickDelay = options.clickDelay || 280;
     var moveThreshold = options.moveThreshold || 12;
-    var timer = null;
+    var holdTimer = null;
+    var clickTimer = null;
     var startX = 0;
     var startY = 0;
-    var suppressedClick = false;
+    var held = false;
+    var moved = false;
 
-    function clearTimer() {
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
+    function clearHoldTimer() {
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
       }
       el.classList.remove("is-press-hold");
     }
 
-    function begin(clientX, clientY) {
-      clearTimer();
-      startX = clientX;
-      startY = clientY;
-      el.classList.add("is-press-hold");
-      timer = setTimeout(function () {
-        timer = null;
-        suppressedClick = true;
-        el.classList.remove("is-press-hold");
-        el.classList.add("is-press-hold-done");
-        setTimeout(function () { el.classList.remove("is-press-hold-done"); }, 200);
-        if (typeof onHold === "function") onHold();
-      }, delay);
+    function clearClickTimer() {
+      if (clickTimer) {
+        clearTimeout(clickTimer);
+        clickTimer = null;
+      }
+    }
+
+    function fireHold() {
+      held = true;
+      clearHoldTimer();
+      clearClickTimer();
+      el.classList.add("is-press-hold-done");
+      setTimeout(function () { el.classList.remove("is-press-hold-done"); }, 200);
+      if (typeof onHold === "function") onHold();
     }
 
     el.addEventListener("pointerdown", function (event) {
       if (typeof event.button === "number" && event.button !== 0) return;
-      begin(event.clientX, event.clientY);
+      held = false;
+      moved = false;
+      startX = event.clientX;
+      startY = event.clientY;
+      clearHoldTimer();
+      el.classList.add("is-press-hold");
+      holdTimer = setTimeout(fireHold, holdDelay);
     });
     el.addEventListener("pointermove", function (event) {
-      if (!timer) return;
+      if (!holdTimer && !held) return;
       if (Math.abs(event.clientX - startX) > moveThreshold || Math.abs(event.clientY - startY) > moveThreshold) {
-        clearTimer();
+        moved = true;
+        clearHoldTimer();
       }
     });
-    el.addEventListener("pointerup", clearTimer);
-    el.addEventListener("pointercancel", clearTimer);
-    el.addEventListener("pointerleave", clearTimer);
+    el.addEventListener("pointerup", clearHoldTimer);
+    el.addEventListener("pointercancel", clearHoldTimer);
+    el.addEventListener("pointerleave", clearHoldTimer);
+
     el.addEventListener("click", function (event) {
-      if (!suppressedClick) return;
       event.preventDefault();
-      event.stopImmediatePropagation();
-      suppressedClick = false;
-    }, true);
+      event.stopPropagation();
+      if (held || moved) {
+        held = false;
+        return;
+      }
+      clearClickTimer();
+      clickTimer = setTimeout(function () {
+        clickTimer = null;
+        if (typeof onClick === "function") onClick();
+      }, options.allowDoubleClick ? clickDelay : 0);
+    });
+
     if (options.allowDoubleClick) {
       el.addEventListener("dblclick", function (event) {
         event.preventDefault();
         event.stopPropagation();
-        if (typeof onHold === "function") onHold();
+        clearClickTimer();
+        fireHold();
       });
     }
   }
@@ -1209,7 +1230,7 @@
             }
           }
           close();
-          toast("Reminder added.");
+          toast(entryType === "block" && !allDayInput.checked ? "Block added." : "Reminder added.");
           if (typeof options.onSaved === "function") options.onSaved(selectedDay);
           else Router.render();
         } catch (e) {
@@ -2228,14 +2249,18 @@
       var button = document.createElement("button");
       button.type = "button";
       button.className = "week-calendar__day" + (key === today ? " is-today" : "");
-      button.onclick = function () { Router.go("calendar", { day: key }); };
-      bindPressHold(button, function () {
-        openCalendarEventComposer({
-          dayKey: key,
-          time: pad2(Math.min(22, nowDate.getHours() + 1)) + ":00",
-          onSaved: function () { Router.render(); }
-        });
-      }, { allowDoubleClick: true });
+      bindPressHold(
+        button,
+        function () { Router.go("calendar", { day: key }); },
+        function () {
+          openCalendarEventComposer({
+            dayKey: key,
+            time: pad2(Math.min(22, nowDate.getHours() + 1)) + ":00",
+            onSaved: function () { Router.render(); }
+          });
+        },
+        { allowDoubleClick: true, delay: 500 }
+      );
       var weekday = document.createElement("span");
       weekday.textContent = new Intl.DateTimeFormat(localeTag(), { weekday: "short" }).format(date);
       var number = document.createElement("strong");
@@ -2271,17 +2296,21 @@
           slot.className = "week-calendar__slot";
           slot.style.top = ((selectedHour - startHour) * hourHeight) + "px";
           slot.setAttribute("aria-label", formatNiceDate(date) + " " + pad2(selectedHour) + ":00");
-          slot.onclick = function () {
-            Router.go("calendar", { day: key, time: pad2(selectedHour) + ":00" });
-          };
-          bindPressHold(slot, function () {
-            openCalendarEventComposer({
-              dayKey: key,
-              time: pad2(selectedHour) + ":00",
-              end: addMinutesToHM(pad2(selectedHour) + ":00", 60),
-              onSaved: function () { Router.render(); }
-            });
-          }, { allowDoubleClick: true, delay: 500 });
+          bindPressHold(
+            slot,
+            function () {
+              Router.go("calendar", { day: key, time: pad2(selectedHour) + ":00" });
+            },
+            function () {
+              openCalendarEventComposer({
+                dayKey: key,
+                time: pad2(selectedHour) + ":00",
+                end: addMinutesToHM(pad2(selectedHour) + ":00", 60),
+                onSaved: function () { Router.render(); }
+              });
+            },
+            { allowDoubleClick: true, delay: 500 }
+          );
           column.appendChild(slot);
         })(slotHour);
       }
