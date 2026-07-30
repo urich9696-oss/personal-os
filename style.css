@@ -1685,6 +1685,12 @@ select:focus-visible {
 }
 .quick-sheet__body { padding-top: var(--space-2); }
 .quick-sheet__body > .btnPrimary { width: 100%; margin-top: var(--space-4); }
+.quick-sheet__meta {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-muted);
+  font-size: 14px;
+  font-weight: 550;
+}
 .quick-sheet--large {
   max-height: min(92vh, 860px);
 }

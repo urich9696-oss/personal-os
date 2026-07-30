@@ -800,15 +800,23 @@
 
   function bindPressHold(el, onClick, onHold, options) {
     options = options || {};
-    var holdDelay = options.delay || 500;
+    var holdDelay = options.delay || 480;
     var clickDelay = options.clickDelay || 280;
-    var moveThreshold = options.moveThreshold || 12;
+    var moveThreshold = options.moveThreshold || 14;
     var holdTimer = null;
     var clickTimer = null;
     var startX = 0;
     var startY = 0;
     var held = false;
     var moved = false;
+    el.style.touchAction = "manipulation";
+    el.style.webkitUserSelect = "none";
+    el.style.userSelect = "none";
+    el.addEventListener("contextmenu", function (event) {
+      if (held || holdTimer) {
+        event.preventDefault();
+      }
+    });
 
     function clearHoldTimer() {
       if (holdTimer) {
@@ -1157,93 +1165,45 @@
 
   function openCalendarEventComposer(options) {
     options = options || {};
-    var initialDay = options.dayKey || dayKey(new Date());
-    var initialStart = normalizeHM(options.time, "09:00");
-    var initialEnd = normalizeHM(options.end, addMinutesToHM(initialStart, 60));
+    var selectedDay = options.dayKey || dayKey(new Date());
+    var initialTime = normalizeHM(options.time, "09:00");
+    var selectedDate = parseDayKey(selectedDay) || new Date();
     openQuickSheet(tr("New event"), function (body, close) {
-      body.parentElement.classList.add("quick-sheet--large");
-      var entryType = "block";
       var titleField = labeledInput("Title", "", "e.g., Focus block");
-      var allDay = document.createElement("label");
-      allDay.className = "toggle-row";
-      var allDayInput = document.createElement("input");
-      allDayInput.type = "checkbox";
-      allDayInput.className = "toggle-row__input";
-      var allDayText = document.createElement("span");
-      allDayText.textContent = tr("All-day");
-      allDay.appendChild(allDayText);
-      allDay.appendChild(allDayInput);
-      var dayChooser = buildDayChooser(initialDay, function () {});
-      var startPicker = buildModernTimePicker(initialStart, function (value) {
-        if (!endTouched) endPicker.setValue(addMinutesToHM(value, 60));
-      });
-      var endTouched = false;
-      var endPicker = buildModernTimePicker(initialEnd, function () { endTouched = true; });
-      var timeHost = document.createElement("div");
-      timeHost.className = "stack";
-      timeHost.appendChild(fieldWrap("Start", startPicker.wrap));
-      timeHost.appendChild(fieldWrap("End", endPicker.wrap));
+      var dateInfo = document.createElement("div");
+      dateInfo.className = "quick-sheet__meta";
+      dateInfo.textContent = formatNiceDate(selectedDate);
+      var timePicker = buildModernTimePicker(initialTime, function () {});
       var noteField = labeledTextarea("Note", "", "Optional details");
-      noteField.wrap.style.display = "none";
-
-      function syncTypeUi() {
-        noteField.wrap.style.display = entryType === "reminder" ? "" : "none";
-        timeHost.style.display = allDayInput.checked ? "none" : "";
-      }
-
-      var typeControl = segmented("block", [
-        { key: "block", label: tr("Time Block") },
-        { key: "reminder", label: tr("Reminder") }
-      ], function (type) {
-        entryType = type;
-        syncTypeUi();
-      });
-      allDayInput.onchange = syncTypeUi;
-
       var save = document.createElement("button");
       save.type = "button";
       save.className = "btnPrimary";
       save.textContent = tr("Add an entry");
       save.onclick = async function () {
         try {
-          var selectedDay = dayChooser.getValue();
-          if (allDayInput.checked) {
-            if (entryType !== "reminder") entryType = "reminder";
-            await DB.addReminder(selectedDay, "", "", titleField.input.value, noteField.textarea.value);
-          } else {
-            var startValue = startPicker.getValue();
-            var endValue = endPicker.getValue();
-            var startMinutes = hmToMinutes(startValue);
-            var endMinutes = hmToMinutes(endValue);
-            if (startMinutes === null || endMinutes === null || endMinutes <= startMinutes) {
-              throw new Error("End time must be after start time");
-            }
-            if (entryType === "block") {
-              await DB.addBlock(selectedDay, startValue, endValue, titleField.input.value);
-            } else {
-              await DB.addReminder(selectedDay, startValue, endValue, titleField.input.value, noteField.textarea.value);
-            }
-          }
+          var timeValue = timePicker.getValue();
+          if (hmToMinutes(timeValue) === null) throw new Error("Valid time required");
+          var endValue = addMinutesToHM(timeValue, 60);
+          await DB.addReminder(
+            selectedDay, timeValue, endValue,
+            titleField.input.value, noteField.textarea.value
+          );
           close();
-          toast(entryType === "block" && !allDayInput.checked ? "Block added." : "Reminder added.");
+          toast("Reminder added.");
           if (typeof options.onSaved === "function") options.onSaved(selectedDay);
           else Router.render();
         } catch (e) {
-          toast((e && (e.message === "Reminder title required" || e.message === "Block title required"))
+          toast(e && e.message === "Reminder title required"
             ? "Title required."
             : (e && e.message ? e.message : "Add failed."));
         }
       };
-
-      body.appendChild(typeControl.el);
       body.appendChild(titleField.wrap);
-      body.appendChild(allDay);
-      body.appendChild(fieldWrap("Date", dayChooser.wrap));
-      body.appendChild(timeHost);
+      body.appendChild(dateInfo);
+      body.appendChild(fieldWrap("Time", timePicker.wrap));
       body.appendChild(noteField.wrap);
       body.appendChild(save);
-      syncTypeUi();
-    }, { large: true });
+    });
   }
 
   // ---------- View timers (cleared on every route render) ----------
@@ -2226,7 +2186,7 @@
 
     var hint = document.createElement("div");
     hint.className = "week-calendar__hint";
-    hint.textContent = tr("Tap an hour to add an entry.") + " · " + tr("Hold to create");
+    hint.textContent = tr("Hold to create");
     card.appendChild(hint);
 
     var scroll = document.createElement("div");
