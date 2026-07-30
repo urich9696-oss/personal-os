@@ -901,16 +901,14 @@
     options = options || {};
     var initialDay = options.dayKey || dayKey(new Date());
     var now = new Date();
-    var initialStart = normalizeHM(options.time, pad2(Math.min(23, now.getHours() + 1)) + ":00");
-    var initialEnd = normalizeHM(options.end, addMinutesToHM(initialStart, 60));
+    var initialTime = normalizeHM(
+      options.time,
+      pad2(Math.min(23, now.getHours() + 1)) + ":00"
+    );
     openQuickSheet(options.title || tr("Add Reminder"), function (body, close) {
       var titleField = labeledInput("Title", options.reminderTitle || "", "e.g., Call the dentist");
       var dayChooser = buildDayChooser(initialDay, function () {});
-      var startPicker = buildModernTimePicker(initialStart, function (value) {
-        if (!endTouched) endPicker.setValue(addMinutesToHM(value, 60));
-      });
-      var endTouched = !!options.end;
-      var endPicker = buildModernTimePicker(initialEnd, function () { endTouched = true; });
+      var timePicker = buildModernTimePicker(initialTime, function () {});
       var noteField = labeledTextarea("Note", options.note || "", "Optional details");
       var save = document.createElement("button");
       save.type = "button";
@@ -918,17 +916,15 @@
       save.textContent = options.reminderId ? tr("Save Changes") : tr("Add Reminder");
       save.onclick = async function () {
         try {
-          var startValue = startPicker.getValue();
-          var endValue = endPicker.getValue();
-          var startMinutes = hmToMinutes(startValue);
-          var endMinutes = hmToMinutes(endValue);
-          if (startMinutes === null || endMinutes === null || endMinutes <= startMinutes) {
-            throw new Error("End time must be after start time");
-          }
+          var timeValue = timePicker.getValue();
+          if (hmToMinutes(timeValue) === null) throw new Error("Valid time required");
+          var endValue = options.end && hmToMinutes(options.end) > hmToMinutes(timeValue)
+            ? normalizeHM(options.end, addMinutesToHM(timeValue, 60))
+            : addMinutesToHM(timeValue, 60);
           if (options.reminderId) {
             await DB.updateReminder(options.reminderId, {
               dayKey: dayChooser.getValue(),
-              time: startValue,
+              time: timeValue,
               end: endValue,
               title: titleField.input.value,
               note: noteField.textarea.value
@@ -936,7 +932,7 @@
             toast("Entry updated.");
           } else {
             await DB.addReminder(
-              dayChooser.getValue(), startValue, endValue,
+              dayChooser.getValue(), timeValue, endValue,
               titleField.input.value, noteField.textarea.value
             );
             toast("Reminder added.");
@@ -950,8 +946,7 @@
       };
       body.appendChild(titleField.wrap);
       body.appendChild(fieldWrap("Date", dayChooser.wrap));
-      body.appendChild(fieldWrap("Start", startPicker.wrap));
-      body.appendChild(fieldWrap("End", endPicker.wrap));
+      body.appendChild(fieldWrap("Time", timePicker.wrap));
       body.appendChild(noteField.wrap);
       body.appendChild(save);
     });
@@ -2502,23 +2497,42 @@
         button.className = "today-tile__add";
         button.setAttribute("aria-label", label);
         button.appendChild(svgIcon("plus"));
-        button.onclick = onClick;
+        button.onclick = function (event) {
+          event.preventDefault();
+          event.stopPropagation();
+          onClick(event);
+        };
         tile.appendChild(button);
+      }
+
+      function openTodayReminderSheet(reminder) {
+        openReminderComposer({
+          reminderId: reminder ? reminder.id : null,
+          title: reminder ? tr("Edit Entry") : tr("Add Reminder"),
+          dayKey: reminder ? reminder.dayKey : today,
+          time: reminder && reminder.time
+            ? reminder.time
+            : (pad2(Math.min(23, nowD.getHours() + 1)) + ":00"),
+          end: reminder ? reminder.end : "",
+          reminderTitle: reminder ? reminder.title : "",
+          note: reminder ? (reminder.note || "") : "",
+          onSaved: function () { Router.render(); }
+        });
       }
 
       var reminderTile = makeTodayTile(tr("Reminder"), "list", "calendar");
       reminderTile.classList.add("today-tile--reminders");
-      addQuickButton(reminderTile, tr("Add Reminder"), function () {
-        openReminderComposer({
-          dayKey: today,
-          time: pad2(Math.min(23, nowD.getHours() + 1)) + ":00",
-          onSaved: function () { Router.render(); }
-        });
+      // Keep list navigation on the title, but quick-add never leaves Today.
+      addQuickButton(reminderTile, tr("Add Reminder"), function (event) {
+        if (event && event.stopPropagation) event.stopPropagation();
+        openTodayReminderSheet(null);
       });
       if (!todayReminders.length) {
-        var reminderEmpty = document.createElement("div");
-        reminderEmpty.className = "today-tile__empty";
-        reminderEmpty.textContent = tr("All done for today");
+        var reminderEmpty = document.createElement("button");
+        reminderEmpty.type = "button";
+        reminderEmpty.className = "today-tile__empty today-tile__empty--action";
+        reminderEmpty.textContent = tr("Add Reminder");
+        reminderEmpty.onclick = function () { openTodayReminderSheet(null); };
         reminderTile.appendChild(reminderEmpty);
       } else {
         todayReminders.slice(0, 3).forEach(function (reminder) {
@@ -2528,7 +2542,7 @@
           reminderCopy.type = "button";
           reminderCopy.className = "today-reminder__copy";
           reminderCopy.textContent = (reminder.time ? reminder.time + " · " : "") + reminder.title;
-          reminderCopy.onclick = function () { Router.go("calendar", { day: today }); };
+          reminderCopy.onclick = function () { openTodayReminderSheet(reminder); };
           var complete = document.createElement("button");
           complete.type = "button";
           complete.className = "today-reminder__complete";
