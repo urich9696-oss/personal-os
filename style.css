@@ -1481,6 +1481,7 @@ select:focus-visible {
   position: absolute;
   top: 13px;
   right: 13px;
+  z-index: 2;
   width: 30px;
   height: 30px;
   padding: 0;
@@ -1490,6 +1491,20 @@ select:focus-visible {
   color: var(--color-accent);
   display: grid;
   place-items: center;
+  cursor: pointer;
+}
+.today-tile__empty--action {
+  appearance: none;
+  width: 100%;
+  margin-top: auto;
+  padding: 10px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
   cursor: pointer;
 }
 .today-tile__add .ic svg { width: 17px; height: 17px; stroke-width: 2; }
