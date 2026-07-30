@@ -617,10 +617,31 @@ select.select {
   min-width: 748px;
   background: var(--color-surface-primary);
 }
+.week-calendar--today-center .week-calendar__scroll {
+  overflow-x: hidden;
+}
+.week-calendar--today-center .week-calendar__canvas {
+  min-width: 0;
+  width: 100%;
+}
 .week-calendar__days,
 .week-calendar__body {
   display: grid;
   grid-template-columns: 44px repeat(7, minmax(96px, 1fr));
+}
+.week-calendar--today-center .week-calendar__days,
+.week-calendar--today-center .week-calendar__body {
+  grid-template-columns: 40px repeat(7, minmax(0, 1fr));
+}
+.week-calendar--today-center .week-calendar__day.is-today,
+.week-calendar--today-center .week-calendar__column.is-today {
+  position: relative;
+  z-index: 2;
+  box-shadow: inset 0 0 0 1px var(--color-accent-soft);
+  background-color: rgba(0, 122, 255, 0.06);
+}
+.week-calendar--today-center .week-calendar__day.is-today {
+  background-color: rgba(0, 122, 255, 0.08);
 }
 .week-calendar__days {
   position: sticky;
