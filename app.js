@@ -14,7 +14,7 @@
   function $(id) { return document.getElementById(id); }
 
   // ---------- Preferences (currency / language / measurement) ----------
-  var Prefs = { currency: "EUR", language: "system", measure: "metric" };
+  var Prefs = { currency: "EUR", language: "system", measure: "metric", theme: "system" };
 
   var CURRENCIES = [
     { code: "EUR", label: "Euro (€)" },
@@ -41,7 +41,16 @@
     { code: "imperial", label: "Imperial (mi, lb)" }
   ];
 
-  var PREF_KEYS = { currency: "pref_currency", language: "pref_language", measure: "pref_measure" };
+  var THEMES = [
+    { code: "system", label: "System" },
+    { code: "light", label: "Light" },
+    { code: "dark", label: "Dark" }
+  ];
+
+  var PREF_KEYS = {
+    currency: "pref_currency", language: "pref_language",
+    measure: "pref_measure", theme: "pref_theme"
+  };
 
   function effectiveLang() {
     if (Prefs.language === "de" || Prefs.language === "en") return Prefs.language;
@@ -62,6 +71,38 @@
       "Next": "Nächstes",
       "Budget": "Budget",
       "Upcoming": "Demnächst",
+      "Open calendar": "Kalender öffnen",
+      "Today’s agenda": "Heutige Agenda",
+      "Add an entry": "Eintrag hinzufügen",
+      "More entries": "Weitere Einträge",
+      "Week": "Woche",
+      "Edit": "Bearbeiten",
+      "Edit Entry": "Eintrag bearbeiten",
+      "Save Changes": "Änderungen speichern",
+      "Day Structures": "Tagesstrukturen",
+      "Reusable day plans": "Wiederverwendbare Tagespläne",
+      "Apply to date": "Auf Datum anwenden",
+      "Use": "Verwenden",
+      "Tap an hour to add an entry.": "Tippe auf eine Stunde, um einen Eintrag hinzuzufügen.",
+      "Save today as structure": "Heute als Struktur speichern",
+      "Routines": "Routinen",
+      "Journal": "Journal",
+      "Today overview": "Heute im Überblick",
+      "Reminder": "Erinnerung",
+      "Time Block": "Zeitblock",
+      "Advanced reflection": "Vertiefende Reflexion",
+      "One thing for tomorrow": "Eine Sache für morgen",
+      "Journal Archive": "Journal-Archiv",
+      "Scheduled Routine": "Geplante Routine",
+      "Repeats weekly": "Wiederholt sich wöchentlich",
+      "Weekday": "Wochentag",
+      "Repeat": "Wiederholen",
+      "Daily": "Täglich",
+      "Weekly": "Wöchentlich",
+      "Monthly": "Monatlich",
+      "Day of month": "Tag im Monat",
+      "Appearance": "Darstellung",
+      "All done for today": "Für heute alles erledigt",
 
       // Module subtitles / instructions
       "Plan your day in time blocks. Load a template to start fast.": "Plane deinen Tag in Zeitblöcken. Lade eine Vorlage für einen schnellen Start.",
@@ -197,6 +238,8 @@
       "Reminder added.": "Erinnerung hinzugefügt.",
       "Reminder removed.": "Erinnerung entfernt.",
       "Reminder updated.": "Erinnerung aktualisiert.",
+      "Entry updated.": "Eintrag aktualisiert.",
+      "Day structure applied.": "Tagesstruktur angewendet.",
       "Expense added.": "Ausgabe hinzugefügt.",
       "Expense removed.": "Ausgabe entfernt.",
       "Recurring expense added.": "Wiederkehrende Ausgabe hinzugefügt.",
@@ -245,19 +288,32 @@
     try { document.documentElement.lang = effectiveLang(); } catch (e) {}
   }
 
+  function applyTheme() {
+    try {
+      document.documentElement.setAttribute("data-theme", Prefs.theme || "system");
+      var meta = document.querySelector('meta[name="theme-color"]');
+      var systemDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      if (meta) meta.content = (Prefs.theme === "dark" || (Prefs.theme === "system" && systemDark))
+        ? "#000000" : "#F2F2F7";
+    } catch (e) {}
+  }
+
   async function loadPrefs() {
     try {
       Prefs.currency = (await DB.metaGet("pref_currency", "EUR")) || "EUR";
       Prefs.language = (await DB.metaGet("pref_language", "system")) || "system";
       Prefs.measure = (await DB.metaGet("pref_measure", "metric")) || "metric";
+      Prefs.theme = (await DB.metaGet("pref_theme", "system")) || "system";
     } catch (e) {}
     applyLang();
+    applyTheme();
   }
 
   async function savePref(key, value) {
     Prefs[key] = value;
     try { await DB.metaSet(PREF_KEYS[key], value); } catch (e) {}
     applyLang();
+    applyTheme();
   }
 
   // ---------- Utilities ----------
@@ -288,6 +344,95 @@
     return { first: first, last: last, start: dayKey(first), end: dayKey(last) };
   }
 
+  function weekBounds(date) {
+    var d = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0, 0);
+    var mondayFirst = effectiveLang() === "de";
+    var offset = mondayFirst ? ((d.getDay() + 6) % 7) : d.getDay();
+    var first = addDays(d, -offset);
+    var days = [];
+    for (var i = 0; i < 7; i++) days.push(addDays(first, i));
+    return { first: first, last: days[6], start: dayKey(first), end: dayKey(days[6]), days: days };
+  }
+
+  function hmToMinutes(value) {
+    var m = /^(\d{2}):(\d{2})$/.exec(String(value || ""));
+    if (!m) return null;
+    var hours = Number(m[1]);
+    var minutes = Number(m[2]);
+    if (hours > 23 || minutes > 59) return null;
+    return hours * 60 + minutes;
+  }
+
+  function minutesToHM(value) {
+    var minutes = Math.max(0, Math.min((24 * 60) - 1, Number(value) || 0));
+    return pad2(Math.floor(minutes / 60)) + ":" + pad2(minutes % 60);
+  }
+
+  function addMinutesToHM(value, amount) {
+    var minutes = hmToMinutes(value);
+    return minutes === null ? "" : minutesToHM(minutes + amount);
+  }
+
+  function eventEnd(event) {
+    return event.end || addMinutesToHM(event.time, 60);
+  }
+
+  function formatWeekRange(bounds) {
+    try {
+      var formatter = new Intl.DateTimeFormat(localeTag(), { day: "2-digit", month: "short" });
+      return formatter.format(bounds.first) + " – " + formatter.format(bounds.last);
+    } catch (e) {
+      return bounds.start + " – " + bounds.end;
+    }
+  }
+
+  function weekdayOptions() {
+    var out = [];
+    var mondayFirst = effectiveLang() === "de";
+    var first = mondayFirst ? 1 : 0;
+    for (var i = 0; i < 7; i++) {
+      var day = (first + i) % 7;
+      var date = new Date(2023, 0, 1 + day, 12, 0, 0, 0);
+      out.push({
+        code: String(day),
+        label: new Intl.DateTimeFormat(localeTag(), { weekday: "long" }).format(date)
+      });
+    }
+    return out;
+  }
+
+  function routineOccursOnDate(routine, date) {
+    if (!date) return false;
+    var recurrence = routine.recurrence || (
+      routine.weekday !== null && typeof routine.weekday !== "undefined" ? "weekly" : "daily"
+    );
+    if (recurrence === "daily") return true;
+    if (recurrence === "monthly") return Number(routine.monthday) === date.getDate();
+    return Number(routine.weekday) === date.getDay();
+  }
+
+  function routineRepeatLabel(routine) {
+    var recurrence = routine.recurrence || (
+      routine.weekday !== null && typeof routine.weekday !== "undefined" ? "weekly" : "daily"
+    );
+    if (recurrence === "daily") return tr("Daily");
+    if (recurrence === "monthly") return tr("Monthly");
+    return tr("Weekly");
+  }
+
+  function nextRoutineOccurrence(routines, fromDate) {
+    var nowMinutes = fromDate.getHours() * 60 + fromDate.getMinutes();
+    for (var offset = 0; offset < 366; offset++) {
+      var date = addDays(fromDate, offset);
+      var matches = (routines || []).filter(function (routine) {
+        if (routine.active === false || !routine.start || !routineOccursOnDate(routine, date)) return false;
+        return offset > 0 || hmToMinutes(routine.start) >= nowMinutes;
+      }).sort(function (a, b) { return (a.start || "").localeCompare(b.start || ""); });
+      if (matches.length) return { routine: matches[0], date: date };
+    }
+    return null;
+  }
+
   function formatMonthTitle(date) {
     try { return new Intl.DateTimeFormat(localeTag(), { month: "long", year: "numeric" }).format(date); }
     catch (e) { return monthKey(date); }
@@ -296,7 +441,8 @@
   async function listCalendarEvents(startDayKey, endDayKey) {
     var results = await Promise.all([
       DB.listBlocksByRange(startDayKey, endDayKey),
-      DB.listRemindersByRange(startDayKey, endDayKey)
+      DB.listRemindersByRange(startDayKey, endDayKey),
+      DB.listHabits()
     ]);
     var events = [];
     results[0].forEach(function (b) {
@@ -308,9 +454,23 @@
     results[1].forEach(function (r) {
       events.push({
         type: "reminder", id: r.id, dayKey: r.dayKey, time: r.time || "",
-        end: "", title: r.title, note: r.note || "", done: !!r.done
+        end: r.end || "", title: r.title, note: r.note || "", done: !!r.done
       });
     });
+    var startDate = parseDayKey(startDayKey);
+    var endDate = parseDayKey(endDayKey);
+    if (startDate && endDate) {
+      for (var date = startDate; date <= endDate; date = addDays(date, 1)) {
+        results[2].forEach(function (routine) {
+          if (routine.active === false || !routine.start || !routineOccursOnDate(routine, date)) return;
+          events.push({
+            type: "routine", id: routine.id, dayKey: dayKey(date),
+            time: routine.start, end: routine.end || addMinutesToHM(routine.start, 60),
+            title: routine.name, note: routineRepeatLabel(routine), done: false
+          });
+        });
+      }
+    }
     events.sort(function (a, b) {
       var aTime = a.time || "00:00";
       var bTime = b.time || "00:00";
@@ -369,6 +529,49 @@
     el.classList.add("is-show");
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.classList.remove("is-show"); }, 2200);
+  }
+
+  function openQuickSheet(title, renderBody) {
+    var overlay = document.createElement("div");
+    overlay.className = "sheet-overlay";
+    var sheet = document.createElement("section");
+    sheet.className = "quick-sheet";
+    sheet.setAttribute("role", "dialog");
+    sheet.setAttribute("aria-modal", "true");
+    sheet.setAttribute("aria-label", title);
+    var handle = document.createElement("span");
+    handle.className = "quick-sheet__handle";
+    var header = document.createElement("div");
+    header.className = "quick-sheet__header";
+    var heading = document.createElement("strong");
+    heading.textContent = title;
+    var closeButton = document.createElement("button");
+    closeButton.type = "button";
+    closeButton.className = "quick-sheet__close";
+    closeButton.textContent = tr("Cancel");
+    header.appendChild(heading);
+    header.appendChild(closeButton);
+    var body = document.createElement("div");
+    body.className = "quick-sheet__body";
+    sheet.appendChild(handle);
+    sheet.appendChild(header);
+    sheet.appendChild(body);
+    overlay.appendChild(sheet);
+
+    function close() {
+      document.removeEventListener("keydown", onKeydown);
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    }
+    function onKeydown(event) { if (event.key === "Escape") close(); }
+    closeButton.onclick = close;
+    overlay.onclick = function (event) { if (event.target === overlay) close(); };
+    document.addEventListener("keydown", onKeydown);
+    document.body.appendChild(overlay);
+    renderBody(body, close);
+    setTimeout(function () {
+      var focusable = body.querySelector("input, textarea, select, button");
+      if (focusable) focusable.focus();
+    }, 30);
   }
 
   // ---------- View timers (cleared on every route render) ----------
@@ -443,6 +646,7 @@
 
       Timers.clearAll();
       renderHeader(parsed);
+      renderTabBar(parsed);
 
       var view = $("view");
       if (!view) return;
@@ -576,8 +780,13 @@
       return s.perf;
     }
 
-    async function addHabit(name) {
-      await DB.addHabit(name);
+    function habitAppliesToDay(habit, key) {
+      var date = parseDayKey(key);
+      return routineOccursOnDate(habit, date);
+    }
+
+    async function addHabit(name, recurrence, weekday, monthday, start, end) {
+      await DB.addHabit(name, recurrence, weekday, monthday, start, end);
       s.habits = await DB.listHabits();
       s.perf = computePerformanceLocal();
     }
@@ -601,7 +810,7 @@
     }
 
     function computePerformanceLocal() {
-      var activeHabits = s.habits.filter(function (h) { return !!h.active; });
+      var activeHabits = s.habits.filter(function (h) { return !!h.active && habitAppliesToDay(h, s.today); });
       var activeTasks = s.tasks.filter(function (t) { return !!t.active; });
       var total = activeHabits.length + activeTasks.length;
 
@@ -619,7 +828,7 @@
 
     async function computeMaintenanceSnapshot() {
       // Snapshot minimal summary
-      var activeHabits = (await DB.listHabits()).filter(function (h) { return !!h.active; });
+      var activeHabits = (await DB.listHabits()).filter(function (h) { return !!h.active && habitAppliesToDay(h, s.today); });
       var activeTasks = (await DB.listTasks()).filter(function (t) { return !!t.active; });
       var checks = await DB.listChecksForDay(s.today);
 
@@ -676,20 +885,14 @@
 
   function textLine(title, meta) {
     var wrap = document.createElement("div");
-    wrap.style.display = "flex";
-    wrap.style.alignItems = "baseline";
-    wrap.style.justifyContent = "space-between";
-    wrap.style.gap = "12px";
+    wrap.className = "card-heading";
 
     var t = document.createElement("div");
-    t.style.fontWeight = "820";
-    t.style.letterSpacing = ".2px";
+    t.className = "card-heading__title";
     t.textContent = tr(title);
 
     var m = document.createElement("div");
-    m.style.color = "rgba(18,18,18,.55)";
-    m.style.fontSize = "12px";
-    m.style.fontWeight = "700";
+    m.className = "card-heading__meta";
     m.textContent = tr(meta);
 
     wrap.appendChild(t);
@@ -701,7 +904,7 @@
     var wrap = document.createElement("div");
     wrap.className = "stack";
     var h = document.createElement("div");
-    h.className = "glass card card--strong";
+    h.className = "page-title";
 
     var t = document.createElement("div");
     t.className = "h1";
@@ -769,6 +972,11 @@
     var i = document.createElement("input");
     i.className = "input";
     i.type = type || "text";
+    if (i.type === "time") {
+      i.lang = "de-DE";
+      i.step = "60";
+      i.setAttribute("inputmode", "numeric");
+    }
     if (value !== null && typeof value !== "undefined") i.value = value;
     if (placeholder) i.placeholder = placeholder;
     if (attrs) {
@@ -833,6 +1041,9 @@
     path: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/>',
     alignment: '<circle cx="12" cy="12" r="9"/><path d="M15.6 8.4 13.4 13.4 8.4 15.6 10.6 10.6z"/>',
     maintenance: '<path d="M3 12h4l2.5 6 5-12 2.5 6H21"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.5"/><circle cx="4.5" cy="12" r="1.5"/><circle cx="4.5" cy="18" r="1.5"/>',
+    journal: '<path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H20v18H7.5A2.5 2.5 0 0 0 5 22.5z"/><path d="M5 4.5v18M9 7h7M9 11h7"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
     finance: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18"/><path d="M15 14h3"/>',
     calendar: '<rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M7.5 3v5M16.5 3v5M3.5 10h17"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 17.5h.01M12 17.5h.01"/>',
     vault: '<rect x="3.5" y="4.5" width="17" height="4" rx="1"/><path d="M5.5 8.5V19a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V8.5"/><path d="M10 12.5h4"/>',
@@ -852,7 +1063,7 @@
 
   function headerTitle(route) {
     var map = {
-      path: "Path", alignment: "Alignment", maintenance: "Maintenance",
+      path: tr("Day Structures"), alignment: tr("Journal"), maintenance: tr("Routines"),
       calendar: "Calendar", finance: "Finance", vault: "Vault", settings: "Settings"
     };
     return map[route] || "PERSONAL OS";
@@ -871,15 +1082,16 @@
     var row = document.createElement("div");
     row.className = "appheader__row";
 
-    if (route === "dashboard") {
+    var primaryRoutes = ["dashboard", "calendar", "maintenance", "alignment", "finance"];
+    if (primaryRoutes.indexOf(route) !== -1) {
       var brand = document.createElement("div");
       brand.className = "appheader__brand";
       var name = document.createElement("div");
       name.className = "appheader__name";
-      name.textContent = tr("PERSONAL OS");
+      name.textContent = route === "dashboard" ? tr("Today") : headerTitle(route);
       var sub = document.createElement("div");
       sub.className = "appheader__sub";
-      sub.textContent = formatNiceDate(new Date());
+      sub.textContent = route === "dashboard" ? formatNiceDate(new Date()) : "PERSONAL OS";
       brand.appendChild(name);
       brand.appendChild(sub);
 
@@ -916,6 +1128,38 @@
       row.appendChild(home);
     }
     host.appendChild(row);
+  }
+
+  function renderTabBar(parsed) {
+    var host = $("appnav");
+    if (!host) return;
+    host.innerHTML = "";
+    var activeRoute = parsed.route === "path" ? "calendar" : parsed.route;
+    var tabs = [
+      { route: "dashboard", label: tr("Today"), icon: "dashboard" },
+      { route: "calendar", label: "Calendar", icon: "calendar" },
+      { route: "maintenance", label: tr("Routines"), icon: "list" },
+      { route: "alignment", label: tr("Journal"), icon: "journal" },
+      { route: "finance", label: "Finance", icon: "finance" }
+    ];
+    var inner = document.createElement("div");
+    inner.className = "appnav__inner";
+    tabs.forEach(function (tab) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "navbtn" + (activeRoute === tab.route ? " is-active" : "");
+      button.setAttribute("data-route", tab.route);
+      button.setAttribute("aria-label", tab.label);
+      button.setAttribute("aria-current", activeRoute === tab.route ? "page" : "false");
+      button.appendChild(svgIcon(tab.icon));
+      var label = document.createElement("span");
+      label.textContent = tab.label;
+      button.appendChild(label);
+      button.onclick = function () { Router.go(tab.route); };
+      inner.appendChild(button);
+    });
+    host.appendChild(inner);
+    host.classList.toggle("is-hidden", ["settings", "vault"].indexOf(parsed.route) !== -1);
   }
 
   function progressBar(percent, leftLabel, rightLabel) {
@@ -1139,6 +1383,291 @@
     return row;
   }
 
+  function dashboardCalendarCard(nowDate, events) {
+    var today = dayKey(nowDate);
+    var bounds = monthBounds(nowDate);
+    var eventsByDay = {};
+    (events || []).forEach(function (event) {
+      if (!eventsByDay[event.dayKey]) eventsByDay[event.dayKey] = [];
+      eventsByDay[event.dayKey].push(event);
+    });
+
+    var card = document.createElement("section");
+    card.className = "dashboard-calendar";
+    card.setAttribute("aria-label", "Calendar");
+
+    var header = document.createElement("div");
+    header.className = "dashboard-calendar__header";
+    var heading = document.createElement("div");
+    var lead = document.createElement("div");
+    lead.className = "dashboard-calendar__lead";
+    lead.textContent = tr("Today") + " · " + formatNiceDate(nowDate);
+    var title = document.createElement("div");
+    title.className = "dashboard-calendar__title";
+    title.textContent = formatMonthTitle(nowDate);
+    heading.appendChild(lead);
+    heading.appendChild(title);
+    var open = document.createElement("button");
+    open.type = "button";
+    open.className = "dashboard-calendar__open";
+    open.textContent = tr("Open calendar");
+    open.onclick = function () { Router.go("calendar", { day: today }); };
+    header.appendChild(heading);
+    header.appendChild(open);
+    card.appendChild(header);
+
+    var weekdays = document.createElement("div");
+    weekdays.className = "calendar__weekdays";
+    var mondayFirst = effectiveLang() === "de";
+    var weekdayBase = new Date(2023, 0, mondayFirst ? 2 : 1, 12, 0, 0, 0);
+    for (var wi = 0; wi < 7; wi++) {
+      var weekday = document.createElement("div");
+      weekday.textContent = new Intl.DateTimeFormat(localeTag(), { weekday: "narrow" })
+        .format(addDays(weekdayBase, wi));
+      weekdays.appendChild(weekday);
+    }
+    card.appendChild(weekdays);
+
+    var grid = document.createElement("div");
+    grid.className = "calendar__grid dashboard-calendar__grid";
+    var firstWeekday = bounds.first.getDay();
+    var blankCount = mondayFirst ? ((firstWeekday + 6) % 7) : firstWeekday;
+    for (var blank = 0; blank < blankCount; blank++) {
+      var spacerCell = document.createElement("span");
+      spacerCell.className = "calendar__blank";
+      grid.appendChild(spacerCell);
+    }
+
+    for (var dayNumber = 1; dayNumber <= bounds.last.getDate(); dayNumber++) {
+      (function (number) {
+        var date = new Date(nowDate.getFullYear(), nowDate.getMonth(), number, 12, 0, 0, 0);
+        var key = dayKey(date);
+        var dayEvents = eventsByDay[key] || [];
+        var button = document.createElement("button");
+        button.type = "button";
+        button.className = "calendar__day" + (key === today ? " calendar__day--today dashboard-calendar__day--today" : "");
+        button.setAttribute("aria-label", formatNiceDate(date)
+          + (key === today ? (", " + tr("Today")) : "")
+          + (dayEvents.length ? (", " + dayEvents.length + " events") : ""));
+        var numberEl = document.createElement("span");
+        numberEl.textContent = String(number);
+        button.appendChild(numberEl);
+        if (dayEvents.length) {
+          var dots = document.createElement("span");
+          dots.className = "calendar__dots";
+          if (dayEvents.some(function (event) { return event.type === "block"; })) {
+            var blockDot = document.createElement("span");
+            blockDot.className = "calendar__dot calendar__dot--block";
+            dots.appendChild(blockDot);
+          }
+          if (dayEvents.some(function (event) { return event.type === "reminder"; })) {
+            var reminderDot = document.createElement("span");
+            reminderDot.className = "calendar__dot calendar__dot--reminder";
+            dots.appendChild(reminderDot);
+          }
+          button.appendChild(dots);
+        }
+        button.onclick = function () { Router.go("calendar", { day: key }); };
+        grid.appendChild(button);
+      })(dayNumber);
+    }
+    card.appendChild(grid);
+
+    var todayEvents = eventsByDay[today] || [];
+    var agenda = document.createElement("div");
+    agenda.className = "dashboard-calendar__agenda";
+    var agendaHeader = document.createElement("div");
+    agendaHeader.className = "dashboard-calendar__agenda-header";
+    agendaHeader.textContent = tr("Today’s agenda");
+    agenda.appendChild(agendaHeader);
+    if (!todayEvents.length) {
+      var empty = document.createElement("button");
+      empty.type = "button";
+      empty.className = "dashboard-calendar__empty";
+      empty.textContent = tr("Add an entry") + " →";
+      empty.onclick = function () { Router.go("calendar", { day: today }); };
+      agenda.appendChild(empty);
+    } else {
+      todayEvents.slice(0, 3).forEach(function (event) {
+        var row = document.createElement("button");
+        row.type = "button";
+        row.className = "dashboard-calendar__event" + (event.done ? " is-done" : "");
+        row.onclick = function () { Router.go("calendar", { day: today }); };
+        var time = document.createElement("span");
+        time.className = "dashboard-calendar__time";
+        time.textContent = event.time || tr("All day");
+        var eventTitle = document.createElement("span");
+        eventTitle.className = "dashboard-calendar__event-title";
+        eventTitle.textContent = event.title;
+        row.appendChild(time);
+        row.appendChild(eventTitle);
+        agenda.appendChild(row);
+      });
+      if (todayEvents.length > 3) {
+        var more = document.createElement("button");
+        more.type = "button";
+        more.className = "dashboard-calendar__more";
+        more.textContent = "+" + (todayEvents.length - 3) + " " + tr("More entries");
+        more.onclick = function () { Router.go("calendar", { day: today }); };
+        agenda.appendChild(more);
+      }
+    }
+    card.appendChild(agenda);
+    return card;
+  }
+
+  function dashboardWeekCalendarCard(nowDate, events) {
+    var bounds = weekBounds(nowDate);
+    var today = dayKey(nowDate);
+    var startHour = 6;
+    var endHour = 23;
+    var hourHeight = 48;
+    var eventsByDay = {};
+    (events || []).forEach(function (event) {
+      if (!eventsByDay[event.dayKey]) eventsByDay[event.dayKey] = [];
+      eventsByDay[event.dayKey].push(event);
+    });
+
+    var card = document.createElement("section");
+    card.className = "dashboard-calendar week-calendar";
+    card.setAttribute("aria-label", tr("Week") + " " + formatWeekRange(bounds));
+
+    var header = document.createElement("div");
+    header.className = "dashboard-calendar__header";
+    var heading = document.createElement("div");
+    var lead = document.createElement("div");
+    lead.className = "dashboard-calendar__lead";
+    lead.textContent = tr("Today") + " · " + formatNiceDate(nowDate);
+    var title = document.createElement("div");
+    title.className = "dashboard-calendar__title";
+    title.textContent = tr("Week") + " · " + formatWeekRange(bounds);
+    heading.appendChild(lead);
+    heading.appendChild(title);
+    var open = document.createElement("button");
+    open.type = "button";
+    open.className = "dashboard-calendar__open";
+    open.textContent = tr("Open calendar");
+    open.onclick = function () { Router.go("calendar", { day: today }); };
+    header.appendChild(heading);
+    header.appendChild(open);
+    card.appendChild(header);
+
+    var hint = document.createElement("div");
+    hint.className = "week-calendar__hint";
+    hint.textContent = tr("Tap an hour to add an entry.");
+    card.appendChild(hint);
+
+    var scroll = document.createElement("div");
+    scroll.className = "week-calendar__scroll";
+    var canvas = document.createElement("div");
+    canvas.className = "week-calendar__canvas";
+
+    var dayHeader = document.createElement("div");
+    dayHeader.className = "week-calendar__days";
+    var corner = document.createElement("span");
+    corner.className = "week-calendar__corner";
+    dayHeader.appendChild(corner);
+    bounds.days.forEach(function (date) {
+      var key = dayKey(date);
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "week-calendar__day" + (key === today ? " is-today" : "");
+      button.onclick = function () { Router.go("calendar", { day: key }); };
+      var weekday = document.createElement("span");
+      weekday.textContent = new Intl.DateTimeFormat(localeTag(), { weekday: "short" }).format(date);
+      var number = document.createElement("strong");
+      number.textContent = String(date.getDate());
+      button.appendChild(weekday);
+      button.appendChild(number);
+      dayHeader.appendChild(button);
+    });
+    canvas.appendChild(dayHeader);
+
+    var body = document.createElement("div");
+    body.className = "week-calendar__body";
+    body.style.height = ((endHour - startHour) * hourHeight) + "px";
+    var times = document.createElement("div");
+    times.className = "week-calendar__times";
+    for (var hour = startHour; hour <= endHour; hour++) {
+      var label = document.createElement("span");
+      label.className = "week-calendar__hour";
+      label.style.top = ((hour - startHour) * hourHeight - 7) + "px";
+      label.textContent = pad2(hour) + ":00";
+      times.appendChild(label);
+    }
+    body.appendChild(times);
+
+    bounds.days.forEach(function (date) {
+      var key = dayKey(date);
+      var column = document.createElement("div");
+      column.className = "week-calendar__column" + (key === today ? " is-today" : "");
+      for (var slotHour = startHour; slotHour < endHour; slotHour++) {
+        (function (selectedHour) {
+          var slot = document.createElement("button");
+          slot.type = "button";
+          slot.className = "week-calendar__slot";
+          slot.style.top = ((selectedHour - startHour) * hourHeight) + "px";
+          slot.setAttribute("aria-label", formatNiceDate(date) + " " + pad2(selectedHour) + ":00");
+          slot.onclick = function () {
+            Router.go("calendar", { day: key, time: pad2(selectedHour) + ":00" });
+          };
+          column.appendChild(slot);
+        })(slotHour);
+      }
+
+      (eventsByDay[key] || []).forEach(function (event) {
+        var startMinutes = hmToMinutes(event.time);
+        if (startMinutes === null) return;
+        var endMinutes = hmToMinutes(eventEnd(event));
+        if (endMinutes === null || endMinutes <= startMinutes) endMinutes = startMinutes + 60;
+        var visibleStart = Math.max(startMinutes, startHour * 60);
+        var visibleEnd = Math.min(endMinutes, endHour * 60);
+        if (visibleEnd <= visibleStart) return;
+        var eventButton = document.createElement("button");
+        eventButton.type = "button";
+        eventButton.className = "week-calendar__event week-calendar__event--" + event.type
+          + (event.done ? " is-done" : "");
+        eventButton.style.top = (((visibleStart - startHour * 60) / 60) * hourHeight + 2) + "px";
+        eventButton.style.height = Math.max(22, ((visibleEnd - visibleStart) / 60) * hourHeight - 4) + "px";
+        eventButton.setAttribute("aria-label", event.title + ", " + event.time + " – " + eventEnd(event));
+        var eventTime = document.createElement("span");
+        eventTime.textContent = event.time;
+        var eventTitle = document.createElement("strong");
+        eventTitle.textContent = event.title;
+        eventButton.appendChild(eventTime);
+        eventButton.appendChild(eventTitle);
+        eventButton.onclick = function (ev) {
+          ev.stopPropagation();
+          if (event.type === "routine") Router.go("maintenance");
+          else Router.go("calendar", { day: key, editType: event.type, editId: event.id });
+        };
+        column.appendChild(eventButton);
+      });
+
+      if (key === today) {
+        var nowMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
+        if (nowMinutes >= startHour * 60 && nowMinutes <= endHour * 60) {
+          var nowLine = document.createElement("span");
+          nowLine.className = "week-calendar__now";
+          nowLine.style.top = (((nowMinutes - startHour * 60) / 60) * hourHeight) + "px";
+          column.appendChild(nowLine);
+        }
+      }
+      body.appendChild(column);
+    });
+
+    canvas.appendChild(body);
+    scroll.appendChild(canvas);
+    card.appendChild(scroll);
+    setTimeout(function () {
+      var focusHour = Math.max(startHour, Math.min(endHour - 3, nowDate.getHours()));
+      scroll.scrollTop = Math.max(0, 54 + (focusHour - startHour) * hourHeight);
+      var todayIndex = bounds.days.findIndex(function (date) { return dayKey(date) === today; });
+      if (todayIndex > 3) scroll.scrollLeft = Math.max(0, (todayIndex - 2) * 96);
+    }, 0);
+    return card;
+  }
+
   function segmented(initialKey, items, onChange) {
     var host = document.createElement("div");
     host.className = "segment";
@@ -1176,6 +1705,9 @@
   var Screens = (function () {
 
     async function dashboard(container) {
+      var nowD = new Date();
+      State.s.today = dayKey(nowD);
+      State.s.month = monthKey(nowD);
       await State.loadMaintenance();
       var perf = State.s.perf;
 
@@ -1184,7 +1716,6 @@
 
       // Path — next time block
       var dayBlocks = await DB.listBlocksByDay(today);
-      var nowD = new Date();
       var nowHM = pad2(nowD.getHours()) + ":" + pad2(nowD.getMinutes());
       var nextBlock = null;
       for (var bi = 0; bi < dayBlocks.length; bi++) {
@@ -1194,13 +1725,14 @@
         ? (nextBlock.start + " · " + nextBlock.title)
         : (dayBlocks.length ? "All blocks done" : "No blocks planned");
       var upcomingEvents = await upcomingCalendarEvents(nowD, 14, 5);
+      var currentWeekBounds = weekBounds(nowD);
+      var currentWeekEvents = await listCalendarEvents(currentWeekBounds.start, currentWeekBounds.end);
       var nextEvent = upcomingEvents.length ? upcomingEvents[0] : null;
-      var nextCalendarText = nextEvent
-        ? (formatCalendarEventWhen(nextEvent, today) + " · " + nextEvent.title)
-        : tr("No upcoming events.");
 
       // Finance
       var budget = await DB.getBudget(month);
+      var dashboardTransactions = await DB.listTransactionsByMonth(month);
+      var dashboardRecurring = await DB.listRecurring();
       var spent = (await DB.sumTransactionsForMonth(month)) + (await DB.sumRecurring());
       var remaining = budget - spent;
       var spentPct = budget > 0 ? Math.round((spent / budget) * 100) : 0;
@@ -1228,180 +1760,220 @@
         : "Nothing archived yet";
 
       var remainingItems = perf.total ? (perf.total - perf.done) : 0;
+      var todayReminders = (await DB.listRemindersByDay(today)).filter(function (reminder) {
+        return !reminder.done;
+      });
+      var todayRoutines = State.s.habits.filter(function (routine) {
+        return routine.active !== false && routineOccursOnDate(routine, nowD);
+      });
+      var completedRoutines = todayRoutines.filter(function (routine) {
+        return State.isTargetChecked("habit", routine.id);
+      }).length;
+      var nextRoutine = nextRoutineOccurrence(State.s.habits, nowD);
+      var financeSlices = buildExpenseSlices(dashboardTransactions, dashboardRecurring);
 
       var root = document.createElement("div");
       root.className = "dash";
 
-      // ---- Today / System status ----
-      var status = document.createElement("div");
-      status.className = "statuscard";
-      var lead = document.createElement("div");
-      lead.className = "statuscard__lead";
-      lead.textContent = tr("Today") + " · " + formatNiceDate(nowD);
-      var headline = document.createElement("div");
-      headline.className = "statuscard__headline";
-      if (perf.total && remainingItems > 0) headline.textContent = tr("Keep your system on track");
-      else if (nextEvent) headline.textContent = tr("Next") + ": " + nextEvent.title;
-      else if (!mJournal) headline.textContent = tr("Begin with your morning journal");
-      else headline.textContent = tr("You’re aligned for today");
-      status.appendChild(lead);
-      status.appendChild(headline);
+      // ---- Calendar overview ----
+      root.appendChild(dashboardWeekCalendarCard(nowD, currentWeekEvents));
 
-      var rows = document.createElement("div");
-      rows.className = "statuscard__rows";
-      function statusRow(label, value) {
-        var r = document.createElement("div");
-        r.className = "statusrow";
-        var l = document.createElement("div");
-        l.className = "statusrow__label";
-        l.textContent = label;
-        var v = document.createElement("div");
-        v.className = "statusrow__value";
-        v.textContent = value;
-        r.appendChild(l);
-        r.appendChild(v);
-        return r;
+      var todayGrid = document.createElement("div");
+      todayGrid.className = "today-grid";
+
+      function makeTodayTile(title, icon, route) {
+        var tile = document.createElement("section");
+        tile.className = "today-tile";
+        var tileHeader = document.createElement("button");
+        tileHeader.type = "button";
+        tileHeader.className = "today-tile__header";
+        tileHeader.appendChild(svgIcon(icon));
+        var tileTitle = document.createElement("strong");
+        tileTitle.textContent = title;
+        tileHeader.appendChild(tileTitle);
+        tileHeader.onclick = function () { Router.go(route); };
+        tile.appendChild(tileHeader);
+        return tile;
       }
-      rows.appendChild(statusRow(tr("Priority"), perf.total
-        ? (perf.done + "/" + perf.total + " done today")
-        : "Set up Maintenance"));
-      rows.appendChild(statusRow(tr("Next"), nextCalendarText));
-      rows.appendChild(statusRow(tr("Budget"), budgetText));
-      status.appendChild(rows);
-      root.appendChild(status);
 
-      // ---- Primary modules ----
-      var modSection = document.createElement("div");
-      modSection.className = "dash__section";
-      modSection.appendChild(sectionHeader(tr("Modules")));
-      var grid = document.createElement("div");
-      grid.className = "tilegrid";
+      function addQuickButton(tile, label, onClick) {
+        var button = document.createElement("button");
+        button.type = "button";
+        button.className = "today-tile__add";
+        button.setAttribute("aria-label", label);
+        button.appendChild(svgIcon("plus"));
+        button.onclick = onClick;
+        tile.appendChild(button);
+      }
 
-      grid.appendChild(moduleTile({
-        route: "path", icon: "path", name: "Path", wide: true,
-        status: nextText
-      }));
-      grid.appendChild(moduleTile({
-        route: "calendar", icon: "calendar", name: "Calendar",
-        status: nextEvent
-          ? (formatCalendarEventWhen(nextEvent, today) + " · " + nextEvent.title)
-          : tr("No upcoming events.")
-      }));
-      grid.appendChild(moduleTile({
-        route: "alignment", icon: "alignment", name: "Alignment",
-        status: alignText
-      }));
-      grid.appendChild(moduleTile({
-        route: "maintenance", icon: "maintenance", name: "Maintenance",
-        status: perf.total ? (perf.done + "/" + perf.total + " today") : "No items yet",
-        progress: perf.total ? perf.score : 0
-      }));
-      grid.appendChild(moduleTile({
-        route: "finance", icon: "finance", name: "Finance",
-        status: budgetText,
-        progress: budget > 0 ? Math.min(100, spentPct) : 0
-      }));
-      grid.appendChild(moduleTile({
-        route: "vault", icon: "vault", name: "Vault",
-        status: vaultText
-      }));
-      modSection.appendChild(grid);
-      root.appendChild(modSection);
-
-      // ---- Upcoming calendar events ----
-      var upcomingSection = document.createElement("div");
-      upcomingSection.className = "dash__section";
-      upcomingSection.appendChild(sectionHeader(tr("Upcoming"), upcomingEvents.length ? (upcomingEvents.length + " shown") : ""));
-      var upcomingList = document.createElement("div");
-      upcomingList.className = "list";
-      if (!upcomingEvents.length) {
-        upcomingList.appendChild(insightRow("success", tr("No upcoming events."), tr("See blocks and reminders by day.")));
+      var reminderTile = makeTodayTile(tr("Reminder"), "list", "calendar");
+      reminderTile.classList.add("today-tile--reminders");
+      addQuickButton(reminderTile, tr("Add Reminder"), function () {
+        openQuickSheet(tr("Add Reminder"), function (body, close) {
+          var titleField = labeledInput("Title", "", "e.g., Call the dentist");
+          var quickStart = makeInput("time", pad2(Math.min(23, nowD.getHours() + 1)) + ":00");
+          var quickEnd = makeInput("time", addMinutesToHM(quickStart.value, 60));
+          quickStart.onchange = function () { quickEnd.value = addMinutesToHM(quickStart.value, 60); };
+          var quickTimes = document.createElement("div");
+          quickTimes.className = "row";
+          quickTimes.appendChild(fieldWrap("Start", quickStart));
+          quickTimes.appendChild(fieldWrap("End", quickEnd));
+          var save = document.createElement("button");
+          save.type = "button";
+          save.className = "btnPrimary";
+          save.textContent = tr("Add Reminder");
+          save.onclick = async function () {
+            try {
+              await DB.addReminder(today, quickStart.value, quickEnd.value, titleField.input.value, "");
+              close();
+              toast("Reminder added.");
+              Router.render();
+            } catch (e) { toast("Title required."); }
+          };
+          body.appendChild(titleField.wrap);
+          body.appendChild(quickTimes);
+          body.appendChild(save);
+        });
+      });
+      if (!todayReminders.length) {
+        var reminderEmpty = document.createElement("div");
+        reminderEmpty.className = "today-tile__empty";
+        reminderEmpty.textContent = tr("All done for today");
+        reminderTile.appendChild(reminderEmpty);
       } else {
-        upcomingEvents.forEach(function (event) {
-          var item = document.createElement("button");
-          item.type = "button";
-          item.className = "agenda-preview";
-          item.onclick = function () { Router.go("calendar", { day: event.dayKey }); };
-          var type = document.createElement("span");
-          type.className = "agenda-preview__type agenda-preview__type--" + event.type;
-          type.textContent = tr(event.type === "block" ? "Block" : "Reminder");
-          var body = document.createElement("span");
-          body.className = "agenda-preview__body";
-          var title = document.createElement("span");
-          title.className = "agenda-preview__title";
-          title.textContent = event.title;
-          var meta = document.createElement("span");
-          meta.className = "agenda-preview__meta";
-          meta.textContent = formatCalendarEventWhen(event, today);
-          body.appendChild(title);
-          body.appendChild(meta);
-          item.appendChild(type);
-          item.appendChild(body);
-          item.appendChild(svgIcon("chevron"));
-          upcomingList.appendChild(item);
+        todayReminders.slice(0, 3).forEach(function (reminder) {
+          var reminderRow = document.createElement("div");
+          reminderRow.className = "today-reminder";
+          var reminderCopy = document.createElement("button");
+          reminderCopy.type = "button";
+          reminderCopy.className = "today-reminder__copy";
+          reminderCopy.textContent = (reminder.time ? reminder.time + " · " : "") + reminder.title;
+          reminderCopy.onclick = function () { Router.go("calendar", { day: today }); };
+          var complete = document.createElement("button");
+          complete.type = "button";
+          complete.className = "today-reminder__complete";
+          complete.setAttribute("aria-label", tr("Checked.") + " " + reminder.title);
+          complete.textContent = "✓";
+          complete.onclick = async function () {
+            await DB.setReminderDone(reminder.id, true);
+            toast("Reminder updated.");
+            Router.render();
+          };
+          reminderRow.appendChild(reminderCopy);
+          reminderRow.appendChild(complete);
+          reminderTile.appendChild(reminderRow);
         });
       }
-      upcomingSection.appendChild(upcomingList);
-      root.appendChild(upcomingSection);
+      todayGrid.appendChild(reminderTile);
 
-      // ---- Current focus ----
-      var focusSection = document.createElement("div");
-      focusSection.className = "dash__section";
-      focusSection.appendChild(sectionHeader(tr("Current Focus")));
-      var focusCard = document.createElement("div");
-      focusCard.className = "glass card";
-      focusCard.appendChild(textLine(nextEvent ? nextEvent.title : "Daily performance",
-        nextEvent ? formatCalendarEventWhen(nextEvent, today) : "Maintenance"));
-      focusCard.appendChild(spacer(12));
-      focusCard.appendChild(progressBar(
-        perf.total ? perf.score : 0,
-        "Performance",
-        (perf.total ? perf.score : 0) + "%"
-      ));
-      focusSection.appendChild(focusCard);
-      root.appendChild(focusSection);
+      var routineTile = makeTodayTile(tr("Routines"), "maintenance", "maintenance");
+      addQuickButton(routineTile, tr("Scheduled Routine"), function () {
+        openQuickSheet(tr("Scheduled Routine"), function (body, close) {
+          var routineName = labeledInput("Name", "", "e.g., Shopping");
+          var quickDayWrap;
+          var quickMonthWrap;
+          var quickRecurrence = makeSelect([
+            { code: "daily", label: tr("Daily") },
+            { code: "weekly", label: tr("Weekly") },
+            { code: "monthly", label: tr("Monthly") }
+          ], "weekly", function (value) {
+            if (quickDayWrap) quickDayWrap.style.display = value === "weekly" ? "" : "none";
+            if (quickMonthWrap) quickMonthWrap.style.display = value === "monthly" ? "" : "none";
+          });
+          var quickDay = makeSelect(weekdayOptions(), String(nowD.getDay()), function () {});
+          var quickMonthday = makeInput("number", String(nowD.getDate()), "", { min: "1", max: "31" });
+          var quickStart = makeInput("time", pad2(Math.min(23, nowD.getHours() + 1)) + ":00");
+          var quickEnd = makeInput("time", addMinutesToHM(quickStart.value, 60));
+          quickStart.onchange = function () { quickEnd.value = addMinutesToHM(quickStart.value, 60); };
+          var quickTimes = document.createElement("div");
+          quickTimes.className = "row";
+          quickTimes.appendChild(fieldWrap("Start", quickStart));
+          quickTimes.appendChild(fieldWrap("End", quickEnd));
+          var save = document.createElement("button");
+          save.type = "button";
+          save.className = "btnPrimary";
+          save.textContent = tr("Add Habit");
+          save.onclick = async function () {
+            try {
+              await State.addHabit(
+                routineName.input.value, quickRecurrence.value, quickDay.value,
+                quickMonthday.value, quickStart.value, quickEnd.value
+              );
+              close();
+              toast("Habit added.");
+              Router.render();
+            } catch (e) { toast("Habit name required."); }
+          };
+          body.appendChild(routineName.wrap);
+          body.appendChild(fieldWrap("Repeat", quickRecurrence));
+          quickDayWrap = fieldWrap("Weekday", quickDay);
+          quickMonthWrap = fieldWrap("Day of month", quickMonthday);
+          quickMonthWrap.style.display = "none";
+          body.appendChild(quickDayWrap);
+          body.appendChild(quickMonthWrap);
+          body.appendChild(quickTimes);
+          body.appendChild(save);
+        });
+      });
+      var routineValue = document.createElement("div");
+      routineValue.className = "today-tile__next";
+      routineValue.textContent = nextRoutine ? nextRoutine.routine.name : tr("No active items yet");
+      var routineMeta = document.createElement("div");
+      routineMeta.className = "today-tile__meta";
+      routineMeta.textContent = nextRoutine
+        ? ((dayKey(nextRoutine.date) === today ? tr("Today") : formatNiceDate(nextRoutine.date))
+          + " · " + nextRoutine.routine.start + "–" + (nextRoutine.routine.end || addMinutesToHM(nextRoutine.routine.start, 60)))
+        : tr("Add Items");
+      routineTile.appendChild(routineValue);
+      routineTile.appendChild(routineMeta);
+      todayGrid.appendChild(routineTile);
 
-      // ---- Relevant insights ----
-      var insightsSection = document.createElement("div");
-      insightsSection.className = "dash__section";
-      insightsSection.appendChild(sectionHeader(tr("Relevant Insights")));
-      var insWrap = document.createElement("div");
-      insWrap.className = "list";
-      var insCount = 0;
-      if (readyCount > 0) {
-        insWrap.appendChild(insightRow("info", "Gatekeeper decision ready",
-          readyCount + " item" + (readyCount === 1 ? "" : "s") + " unlocked in Finance"));
-        insCount++;
-      }
-      if (budget > 0 && spent > budget) {
-        insWrap.appendChild(insightRow("critical", "Over budget",
-          "Spent " + formatMoney(spent) + " of " + formatMoney(budget)));
-        insCount++;
-      } else if (budget > 0 && spentPct >= 90) {
-        insWrap.appendChild(insightRow("warning", "Budget nearly used",
-          spentPct + "% of this month’s budget"));
-        insCount++;
-      }
-      if (remainingItems > 0) {
-        insWrap.appendChild(insightRow("neutral", "Open habits & tasks",
-          remainingItems + " still to check off today"));
-        insCount++;
-      }
-      if (!insCount) {
-        insWrap.appendChild(insightRow("success", "All clear",
-          "No open warnings right now."));
-      }
-      insightsSection.appendChild(insWrap);
-      root.appendChild(insightsSection);
+      var journalTile = makeTodayTile(tr("Journal"), "journal", "alignment");
+      addQuickButton(journalTile, tr("Journal"), function () {
+        openQuickSheet(tr("Journal"), function (body, close) {
+          var existing = mJournal && mJournal.payload ? mJournal.payload : {};
+          var focusField = labeledTextarea("Primary Focus", existing.focus || "", "What matters most today?");
+          var save = document.createElement("button");
+          save.type = "button";
+          save.className = "btnPrimary";
+          save.textContent = tr("Save Morning");
+          save.onclick = async function () {
+            await State.saveMorning({
+              focus: focusField.textarea.value.trim(),
+              gratitude: existing.gratitude || "",
+              intention: existing.intention || ""
+            });
+            close();
+            toast("Morning saved.");
+            Router.render();
+          };
+          body.appendChild(focusField.wrap);
+          body.appendChild(save);
+        });
+      });
+      var journalValue = document.createElement("div");
+      journalValue.className = "today-tile__status";
+      journalValue.innerHTML = '<span class="' + (mJournal ? "is-complete" : "") + '">Morning</span>'
+        + '<span class="' + (eJournal ? "is-complete" : "") + '">Evening</span>';
+      journalTile.appendChild(journalValue);
+      todayGrid.appendChild(journalTile);
 
-      // ---- Settings (restrained) ----
-      var setGrid = document.createElement("div");
-      setGrid.className = "tilegrid";
-      setGrid.appendChild(moduleTile({
-        route: "settings", icon: "settings", name: "Settings", wide: true, muted: true,
-        status: "Backup, restore, preferences"
-      }));
-      root.appendChild(setGrid);
+      var financeTile = makeTodayTile("Finance", "finance", "finance");
+      financeTile.classList.add("today-tile--finance");
+      if (financeSlices.length) {
+        financeTile.appendChild(pieChart(financeSlices));
+      } else {
+        var emptyChart = document.createElement("div");
+        emptyChart.className = "today-tile__empty-chart";
+        financeTile.appendChild(emptyChart);
+      }
+      var financeMeta = document.createElement("div");
+      financeMeta.className = "today-tile__meta";
+      financeMeta.textContent = budget > 0 ? (formatMoney(remaining) + " left") : formatMoney(spent) + " spent";
+      financeTile.appendChild(financeMeta);
+      todayGrid.appendChild(financeTile);
+
+      root.appendChild(todayGrid);
 
       container.appendChild(root);
     }
@@ -1410,7 +1982,7 @@
       var mode = (params && params.get("mode")) ? params.get("mode") : "morning";
       if (mode !== "morning" && mode !== "evening" && mode !== "choose") mode = "morning";
 
-      var root = sectionTitle("Alignment", "Reflect and realign — Morning and Evening flows.");
+      var root = sectionTitle(tr("Journal"), "A calm six-minute ritual for morning and evening.");
 
       var seg = segmented(
         mode === "choose" ? "morning" : mode,
@@ -1430,6 +2002,13 @@
       if (mode === "choose") renderChoose(content);
       else if (mode === "morning") await renderMorning(content);
       else if (mode === "evening") await renderEvening(content);
+
+      var archiveLink = document.createElement("button");
+      archiveLink.className = "btnGhost structures-link";
+      archiveLink.type = "button";
+      archiveLink.textContent = tr("Journal Archive") + " →";
+      archiveLink.onclick = function () { Router.go("vault"); };
+      root.appendChild(archiveLink);
 
       container.appendChild(root);
     }
@@ -1480,8 +2059,8 @@
       var gratitude = labeledTextarea("Gratitude", m.gratitude, "Write 3 things you’re grateful for.");
       var intention = labeledTextarea("Intention", m.intention, "Who do you choose to be today?");
 
-      card.appendChild(focus.wrap);
       card.appendChild(gratitude.wrap);
+      card.appendChild(focus.wrap);
       card.appendChild(intention.wrap);
       card.appendChild(spacer(12));
 
@@ -1518,8 +2097,8 @@
       var wins = labeledTextarea("Wins", e.wins, "What went well today?");
       var lessons = labeledTextarea("Lessons", e.lessons, "What did you learn today?");
 
-      var q1 = labeledTextarea("Master Question 1", e.master1,
-        "Did I act as my best self — disciplined, honest, and courageous — especially when it was hard?");
+      var q1 = labeledTextarea("One thing for tomorrow", e.master1,
+        "What is the one thing that will make tomorrow better?");
       var q2 = labeledTextarea("Master Question 2", e.master2,
         "Did I invest my time and attention into assets (skills, health, relationships), or did I drift into liabilities (distraction, impulse, comfort)?");
       var q3 = labeledTextarea("Master Question 3", e.master3,
@@ -1530,9 +2109,16 @@
       card.appendChild(wins.wrap);
       card.appendChild(lessons.wrap);
       card.appendChild(q1.wrap);
-      card.appendChild(q2.wrap);
-      card.appendChild(q3.wrap);
-      card.appendChild(q4.wrap);
+
+      var advanced = document.createElement("details");
+      advanced.className = "journal-advanced";
+      var advancedTitle = document.createElement("summary");
+      advancedTitle.textContent = tr("Advanced reflection");
+      advanced.appendChild(advancedTitle);
+      advanced.appendChild(q2.wrap);
+      advanced.appendChild(q3.wrap);
+      advanced.appendChild(q4.wrap);
+      card.appendChild(advanced);
 
       card.appendChild(spacer(12));
 
@@ -1757,7 +2343,7 @@
 
     async function maintenance(container) {
       await State.loadMaintenance();
-      var root = sectionTitle("Maintenance", "Habits and Daily Tasks. Check them off — this feeds your Performance score.");
+      var root = sectionTitle(tr("Routines"), "Habits, routines and daily tasks — all in one simple list.");
 
       // Score card
       var perf = State.s.perf;
@@ -1773,24 +2359,55 @@
 
       // Add forms
       var addCard = document.createElement("div");
-      addCard.className = "glass card";
-      addCard.appendChild(textLine("Add Items", "Create your system"));
+      addCard.className = "glass card quick-add-card";
+      addCard.appendChild(textLine("Add Items", "Create a routine or task"));
 
-      var habitName = labeledInput("New Habit", "", "e.g., Mobility (10 min)");
+      var habitName = labeledInput("Scheduled Routine", "", "e.g., Shopping list");
+      var todayDate = parseDayKey(State.s.today) || new Date();
+      var recurrenceDayWrap;
+      var recurrenceMonthWrap;
+      var habitRecurrence = makeSelect([
+        { code: "daily", label: tr("Daily") },
+        { code: "weekly", label: tr("Weekly") },
+        { code: "monthly", label: tr("Monthly") }
+      ], "weekly", function (value) {
+        if (recurrenceDayWrap) recurrenceDayWrap.style.display = value === "weekly" ? "" : "none";
+        if (recurrenceMonthWrap) recurrenceMonthWrap.style.display = value === "monthly" ? "" : "none";
+      });
+      var habitDay = makeSelect(weekdayOptions(), String(todayDate.getDay()), function () {});
+      var habitMonthday = makeInput("number", String(todayDate.getDate()), "", { min: "1", max: "31", step: "1" });
+      var suggestedStart = pad2(Math.min(22, todayDate.getHours() + 1)) + ":00";
+      var habitStart = makeInput("time", suggestedStart);
+      var habitEnd = makeInput("time", addMinutesToHM(suggestedStart, 60));
+      habitStart.onchange = function () { habitEnd.value = addMinutesToHM(habitStart.value, 60); };
       var addHabitBtn = document.createElement("button");
       addHabitBtn.className = "btnGhost";
       addHabitBtn.type = "button";
       addHabitBtn.textContent = tr("Add Habit");
       addHabitBtn.onclick = async function () {
         try {
-          await State.addHabit(habitName.input.value);
+          await State.addHabit(
+            habitName.input.value, habitRecurrence.value, habitDay.value,
+            habitMonthday.value, habitStart.value, habitEnd.value
+          );
           habitName.input.value = "";
           toast("Habit added.");
-          Router.go("maintenance");
+          Router.render();
         } catch (e) { toast("Habit name required."); }
       };
 
       addCard.appendChild(habitName.wrap);
+      addCard.appendChild(fieldWrap("Repeat", habitRecurrence));
+      recurrenceDayWrap = fieldWrap("Weekday", habitDay);
+      recurrenceMonthWrap = fieldWrap("Day of month", habitMonthday);
+      recurrenceMonthWrap.style.display = "none";
+      addCard.appendChild(recurrenceDayWrap);
+      addCard.appendChild(recurrenceMonthWrap);
+      var routineTimeRow = document.createElement("div");
+      routineTimeRow.className = "row";
+      routineTimeRow.appendChild(fieldWrap("Start", habitStart));
+      routineTimeRow.appendChild(fieldWrap("End", habitEnd));
+      addCard.appendChild(routineTimeRow);
       addCard.appendChild(addHabitBtn);
       addCard.appendChild(document.createElement("hr")).className = "hr";
 
@@ -1805,15 +2422,13 @@
           await State.addTask(taskName.input.value, taskCat.input.value);
           taskName.input.value = "";
           toast("Task added.");
-          Router.go("maintenance");
+          Router.render();
         } catch (e) { toast("Task name required."); }
       };
 
       addCard.appendChild(taskName.wrap);
       addCard.appendChild(taskCat.wrap);
       addCard.appendChild(addTaskBtn);
-
-      root.appendChild(addCard);
 
       // Active list
       var listCard = document.createElement("div");
@@ -1824,7 +2439,10 @@
       listWrap.className = "stack";
       listWrap.appendChild(spacer(6));
 
-      var habits = State.s.habits.filter(function (h) { return !!h.active; });
+      var todayWeekday = (parseDayKey(State.s.today) || new Date()).getDay();
+      var habits = State.s.habits.filter(function (h) {
+        return !!h.active && routineOccursOnDate(h, parseDayKey(State.s.today) || new Date());
+      });
       var tasks = State.s.tasks.filter(function (t) { return !!t.active; });
 
       if (!habits.length && !tasks.length) {
@@ -1834,7 +2452,10 @@
         listCard.appendChild(p0);
       } else {
         for (var i = 0; i < habits.length; i++) {
-          listWrap.appendChild(makeCheckRow("habit", habits[i].id, habits[i].name, "Habit"));
+          var routineMeta = habits[i].start
+            ? (habits[i].start + " – " + (habits[i].end || addMinutesToHM(habits[i].start, 60)))
+            : "Habit";
+          listWrap.appendChild(makeCheckRow("habit", habits[i].id, habits[i].name, routineMeta));
         }
         for (var j = 0; j < tasks.length; j++) {
           listWrap.appendChild(makeCheckRow("task", tasks[j].id, tasks[j].name, (tasks[j].category || "Task")));
@@ -1843,6 +2464,7 @@
       }
 
       root.appendChild(listCard);
+      root.appendChild(addCard);
 
       // Manage actives
       var manage = document.createElement("div");
@@ -1863,7 +2485,24 @@
         manage.appendChild(p1);
       } else {
         for (var a = 0; a < allHabits.length; a++) {
-          manageList.appendChild(makeActiveRow("habit", allHabits[a].id, allHabits[a].name, !!allHabits[a].active));
+          var habitLabel = allHabits[a].name;
+          var habitRepeat = allHabits[a].recurrence || (
+            allHabits[a].weekday !== null && typeof allHabits[a].weekday !== "undefined" ? "weekly" : "daily"
+          );
+          if (habitRepeat === "daily") {
+            habitLabel += " · " + tr("Daily");
+          } else if (habitRepeat === "monthly") {
+            habitLabel += " · " + tr("Monthly") + " " + (allHabits[a].monthday || 1);
+          } else {
+            var matchingDay = weekdayOptions().find(function (option) {
+              return option.code === String(allHabits[a].weekday);
+            });
+            habitLabel += " · " + (matchingDay ? matchingDay.label : "");
+          }
+          if (allHabits[a].start) {
+            habitLabel += " " + allHabits[a].start + "–" + (allHabits[a].end || addMinutesToHM(allHabits[a].start, 60));
+          }
+          manageList.appendChild(makeActiveRow("habit", allHabits[a].id, habitLabel, !!allHabits[a].active));
         }
         for (var b = 0; b < allTasks.length; b++) {
           manageList.appendChild(makeActiveRow("task", allTasks[b].id, allTasks[b].name + " (" + (allTasks[b].category || "General") + ")", !!allTasks[b].active));
@@ -1906,7 +2545,7 @@
             var next = !State.isTargetChecked(kind, id);
             await State.toggleCheck(kind, id, next);
             toast(next ? "Checked." : "Unchecked.");
-            Router.go("maintenance");
+            Router.render();
           } catch (e) {
             toast("Update failed.");
           }
@@ -1944,7 +2583,7 @@
             if (kind === "habit") await State.setHabitActive(id, !active);
             else await State.setTaskActive(id, !active);
             toast("Updated.");
-            Router.go("maintenance");
+            Router.render();
           } catch (e) { toast("Update failed."); }
         };
 
@@ -1955,8 +2594,13 @@
     }
 
     async function calendar(container, params) {
-      var today = State.s.today;
+      var today = dayKey(new Date());
+      State.s.today = today;
+      State.s.month = monthKey(new Date());
       var requestedDay = params && params.get("day");
+      var requestedTime = params && params.get("time");
+      var requestedEditType = params && params.get("editType");
+      var requestedEditId = params && params.get("editId");
       var selectedDate = parseDayKey(requestedDay) || parseDayKey(today) || new Date();
       var selectedDay = dayKey(selectedDate);
       var bounds = monthBounds(selectedDate);
@@ -2047,8 +2691,8 @@
           if (dayEvents.length) {
             var dots = document.createElement("span");
             dots.className = "calendar__dots";
-            var hasBlock = dayEvents.some(function (event) { return event.type === "block"; });
-            var hasReminder = dayEvents.some(function (event) { return event.type === "reminder" && !event.done; });
+            var hasBlock = dayEvents.some(function (event) { return event.type === "block" || event.type === "routine"; });
+            var hasReminder = dayEvents.some(function (event) { return event.type === "reminder"; });
             if (hasBlock) {
               var blockDot = document.createElement("span");
               blockDot.className = "calendar__dot calendar__dot--block";
@@ -2069,6 +2713,12 @@
       root.appendChild(monthCard);
 
       var selectedEvents = eventsByDay[selectedDay] || [];
+      var editingEvent = null;
+      if (requestedEditId && requestedEditType) {
+        editingEvent = selectedEvents.find(function (event) {
+          return event.id === requestedEditId && event.type === requestedEditType;
+        }) || null;
+      }
       var agendaCard = document.createElement("div");
       agendaCard.className = "glass card";
       agendaCard.appendChild(textLine("Agenda", formatNiceDate(selectedDate)));
@@ -2110,7 +2760,7 @@
           var eventMeta = document.createElement("div");
           eventMeta.className = "calendar-event__meta";
           eventMeta.textContent = (event.time || tr("All day"))
-            + (event.end ? (" – " + event.end) : "")
+            + (event.time ? (" – " + eventEnd(event)) : "")
             + (event.note ? (" · " + event.note) : "");
           eventBody.appendChild(eventTitle);
           eventBody.appendChild(eventMeta);
@@ -2118,22 +2768,32 @@
 
           var badge = document.createElement("span");
           badge.className = "calendar-event__badge calendar-event__badge--" + event.type;
-          badge.textContent = tr(event.type === "block" ? "Block" : "Reminder");
+          badge.textContent = tr(event.type === "routine" ? "Routines" : (event.type === "block" ? "Block" : "Reminder"));
           item.appendChild(badge);
 
-          if (event.type === "reminder") {
-            var remove = document.createElement("button");
-            remove.className = "calendar-event__remove";
-            remove.type = "button";
-            remove.setAttribute("aria-label", tr("Remove") + " " + event.title);
-            remove.textContent = "×";
-            remove.onclick = async function () {
-              await DB.deleteReminder(event.id);
-              toast("Reminder removed.");
-              Router.render();
-            };
-            item.appendChild(remove);
-          }
+          var edit = document.createElement("button");
+          edit.className = "calendar-event__edit";
+          edit.type = "button";
+          edit.textContent = event.type === "routine" ? tr("Routines") : tr("Edit");
+          edit.onclick = function () {
+            if (event.type === "routine") Router.go("maintenance");
+            else Router.go("calendar", { day: selectedDay, editType: event.type, editId: event.id });
+          };
+          item.appendChild(edit);
+
+          var remove = document.createElement("button");
+          remove.className = "calendar-event__remove";
+          remove.type = "button";
+          remove.setAttribute("aria-label", tr("Remove") + " " + event.title);
+          remove.textContent = "×";
+          remove.onclick = async function () {
+            if (event.type === "block") await DB.deleteBlock(event.id);
+            else if (event.type === "routine") await DB.setHabitActive(event.id, false);
+            else await DB.deleteReminder(event.id);
+            toast(event.type === "routine" ? "Updated." : (event.type === "block" ? "Block removed." : "Reminder removed."));
+            Router.render();
+          };
+          item.appendChild(remove);
           agendaList.appendChild(item);
         });
         agendaCard.appendChild(agendaList);
@@ -2142,35 +2802,102 @@
 
       var addCard = document.createElement("div");
       addCard.className = "glass card";
-      addCard.appendChild(textLine("Add Reminder", formatNiceDate(selectedDate)));
-      var titleInput = makeInput("text", "", tr("e.g., Call the dentist"));
-      var timeInput = makeInput("time", "09:00");
-      var noteInput = labeledTextarea("Note", "", "Optional details");
+      addCard.appendChild(textLine(editingEvent ? tr("Edit Entry") : tr("Add an entry"), formatNiceDate(selectedDate)));
+      var defaultStart = requestedTime && hmToMinutes(requestedTime) !== null
+        ? requestedTime
+        : (selectedDay === today ? pad2(Math.min(22, new Date().getHours() + 1)) + ":00" : "09:00");
+      var initialStart = editingEvent ? (editingEvent.time || defaultStart) : defaultStart;
+      var initialEnd = editingEvent ? eventEnd(editingEvent) : addMinutesToHM(defaultStart, 60);
+      var titleInput = makeInput("text", editingEvent ? editingEvent.title : "", tr("e.g., Call the dentist"));
+      var dateInput = makeInput("date", editingEvent ? editingEvent.dayKey : selectedDay);
+      var timeInput = makeInput("time", initialStart);
+      var endInput = makeInput("time", initialEnd);
+      var noteInput = labeledTextarea("Note", editingEvent ? editingEvent.note : "", "Optional details");
+      var entryType = editingEvent ? editingEvent.type : "reminder";
+      if (!editingEvent) {
+        var entryTypeControl = segmented("reminder", [
+          { key: "reminder", label: tr("Reminder") },
+          { key: "block", label: tr("Time Block") }
+        ], function (type) {
+          entryType = type;
+          noteInput.wrap.style.display = type === "reminder" ? "" : "none";
+        });
+        addCard.appendChild(entryTypeControl.el);
+      }
+      var endWasEdited = !!editingEvent;
+      timeInput.onchange = function () {
+        if (!endWasEdited || hmToMinutes(endInput.value) <= hmToMinutes(timeInput.value)) {
+          endInput.value = addMinutesToHM(timeInput.value, 60);
+          endWasEdited = false;
+        }
+      };
+      endInput.onchange = function () { endWasEdited = true; };
       addCard.appendChild(fieldWrap("Title", titleInput));
-      addCard.appendChild(fieldWrap("Time", timeInput));
-      addCard.appendChild(noteInput.wrap);
+      addCard.appendChild(fieldWrap("Date", dateInput));
+      var entryTimeRow = document.createElement("div");
+      entryTimeRow.className = "row";
+      entryTimeRow.appendChild(fieldWrap("Start", timeInput));
+      entryTimeRow.appendChild(fieldWrap("End", endInput));
+      addCard.appendChild(entryTimeRow);
+      if (!editingEvent || editingEvent.type === "reminder") addCard.appendChild(noteInput.wrap);
       addCard.appendChild(spacer(12));
       var addReminderButton = document.createElement("button");
       addReminderButton.className = "btnPrimary";
       addReminderButton.type = "button";
-      addReminderButton.textContent = tr("Add Reminder");
+      addReminderButton.textContent = editingEvent ? tr("Save Changes") : tr("Add an entry");
       addReminderButton.onclick = async function () {
         try {
-          await DB.addReminder(selectedDay, timeInput.value, titleInput.value, noteInput.textarea.value);
-          toast("Reminder added.");
-          Router.render();
+          var startMinutes = hmToMinutes(timeInput.value);
+          var endMinutes = hmToMinutes(endInput.value);
+          if (startMinutes === null || endMinutes === null || endMinutes <= startMinutes) {
+            throw new Error("End time must be after start time");
+          }
+          if (editingEvent && editingEvent.type === "block") {
+            await DB.updateBlock(editingEvent.id, {
+              dayKey: dateInput.value, start: timeInput.value,
+              end: endInput.value, title: titleInput.value
+            });
+          } else if (editingEvent) {
+            await DB.updateReminder(editingEvent.id, {
+              dayKey: dateInput.value, time: timeInput.value, end: endInput.value,
+              title: titleInput.value, note: noteInput.textarea.value
+            });
+          } else if (entryType === "block") {
+            await DB.addBlock(dateInput.value, timeInput.value, endInput.value, titleInput.value);
+          } else {
+            await DB.addReminder(
+              dateInput.value, timeInput.value, endInput.value,
+              titleInput.value, noteInput.textarea.value
+            );
+          }
+          toast(editingEvent ? "Entry updated." : "Reminder added.");
+          Router.go("calendar", { day: dateInput.value });
         } catch (e) {
           toast(e && e.message === "Reminder title required" ? "Title required." : (e && e.message ? e.message : "Add failed."));
         }
       };
       addCard.appendChild(addReminderButton);
+      if (editingEvent) {
+        var cancelEdit = document.createElement("button");
+        cancelEdit.className = "btnGhost calendar-entry__cancel";
+        cancelEdit.type = "button";
+        cancelEdit.textContent = tr("Cancel");
+        cancelEdit.onclick = function () { Router.go("calendar", { day: selectedDay }); };
+        addCard.appendChild(cancelEdit);
+      }
       root.appendChild(addCard);
+      var structuresLink = document.createElement("button");
+      structuresLink.className = "btnGhost structures-link";
+      structuresLink.type = "button";
+      structuresLink.textContent = tr("Day Structures") + " →";
+      structuresLink.onclick = function () { Router.go("path"); };
+      root.appendChild(structuresLink);
 
       container.appendChild(root);
     }
 
     async function path(container) {
-      var root = sectionTitle("Today’s Path", "Plan your day in time blocks. Load a template to start fast.");
+      var root = sectionTitle(tr("Day Structures"), "Build reusable routines from time blocks and apply them to any day.");
       var today = State.s.today;
       var blocks = await DB.listBlocksByDay(today);
 
@@ -2224,6 +2951,14 @@
       var titleI = makeInput("text", "", "e.g., Deep Work");
       var startI = makeInput("time", "09:00");
       var endI = makeInput("time", "10:00");
+      var blockEndWasEdited = false;
+      startI.onchange = function () {
+        if (!blockEndWasEdited || hmToMinutes(endI.value) <= hmToMinutes(startI.value)) {
+          endI.value = addMinutesToHM(startI.value, 60);
+          blockEndWasEdited = false;
+        }
+      };
+      endI.onchange = function () { blockEndWasEdited = true; };
       addCard.appendChild(fieldWrap("Title", titleI));
       var timeRow = document.createElement("div");
       timeRow.className = "row";
@@ -2245,10 +2980,13 @@
       addCard.appendChild(addBtn);
       root.appendChild(addCard);
 
-      // Templates
+      // Reusable day structures
       var tplCard = document.createElement("div");
       tplCard.className = "glass card";
-      tplCard.appendChild(textLine("Templates", "One-tap day plans"));
+      tplCard.appendChild(textLine(tr("Day Structures"), tr("Reusable day plans")));
+      tplCard.appendChild(spacer(10));
+      var structureDate = makeInput("date", today);
+      tplCard.appendChild(fieldWrap("Apply to date", structureDate));
       tplCard.appendChild(spacer(10));
 
       var templates = await DB.listTemplates();
@@ -2293,11 +3031,12 @@
           var load = document.createElement("button");
           load.className = "btnGhost";
           load.type = "button";
-          load.textContent = tr("Load");
+          load.textContent = tr("Use");
           load.onclick = async function () {
-            var n = await DB.applyTemplateToDay(t.id, today);
-            toast("Loaded " + n + " blocks.");
-            Router.render();
+            var targetDay = parseDayKey(structureDate.value) ? structureDate.value : today;
+            await DB.applyTemplateToDay(t.id, targetDay);
+            toast("Day structure applied.");
+            Router.go("calendar", { day: targetDay });
           };
           var del = document.createElement("button");
           del.className = "btnGhost";
@@ -2324,7 +3063,7 @@
         hrt.className = "hr";
         tplCard.appendChild(hrt);
         var nameI = makeInput("text", "", "Template name (e.g., Workday)");
-        tplCard.appendChild(fieldWrap("Save today as template", nameI));
+        tplCard.appendChild(fieldWrap("Save today as structure", nameI));
         tplCard.appendChild(spacer(10));
         var saveTpl = document.createElement("button");
         saveTpl.className = "btnGhost";
@@ -2358,7 +3097,7 @@
 
       // Overview
       var overview = document.createElement("div");
-      overview.className = "glass card card--strong";
+      overview.className = "glass card card--strong finance-hero";
       overview.appendChild(textLine("Budget", month));
       overview.appendChild(spacer(10));
       var pill = document.createElement("div");
@@ -2408,19 +3147,33 @@
         Router.render();
       };
       budgetCard.appendChild(saveB);
-      root.appendChild(budgetCard);
 
       // Expenses
       var expCard = document.createElement("div");
-      expCard.className = "glass card";
+      expCard.className = "glass card quick-add-card";
       expCard.appendChild(textLine("Add Expense", "Track your spending"));
-      var amtI = makeInput("number", "", "0.00", { min: "0", step: "0.01" });
+      var amtI = makeInput("number", "", "0.00", { min: "0", step: "0.01", inputmode: "decimal" });
       var noteI = makeInput("text", "", "e.g., Groceries");
       expCard.appendChild(fieldWrap("Amount", amtI));
       expCard.appendChild(fieldWrap("Note", noteI));
+      var categories = document.createElement("div");
+      categories.className = "choice-chips";
+      ["Food", "Transport", "Home", "Health", "Leisure"].forEach(function (category) {
+        var chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "choice-chip";
+        chip.textContent = category;
+        chip.onclick = function () {
+          noteI.value = category;
+          var chips = categories.querySelectorAll(".choice-chip");
+          for (var ci = 0; ci < chips.length; ci++) chips[ci].classList.toggle("is-active", chips[ci] === chip);
+        };
+        categories.appendChild(chip);
+      });
+      expCard.appendChild(categories);
       expCard.appendChild(spacer(12));
       var addE = document.createElement("button");
-      addE.className = "btnGhost";
+      addE.className = "btnPrimary";
       addE.type = "button";
       addE.textContent = tr("Add Expense");
       addE.onclick = async function () {
@@ -2467,6 +3220,7 @@
         expCard.appendChild(tl);
       }
       root.appendChild(expCard);
+      root.appendChild(budgetCard);
 
       // Recurring monthly expenses
       var recCard = document.createElement("div");
@@ -2672,6 +3426,12 @@
       prefCard.appendChild(fieldWrap("Measurement system",
         makeSelect(MEASURES, Prefs.measure, async function (v) {
           await savePref("measure", v);
+          toast("Preferences saved.");
+          Router.render();
+        })));
+      prefCard.appendChild(fieldWrap("Appearance",
+        makeSelect(THEMES, Prefs.theme, async function (v) {
+          await savePref("theme", v);
           toast("Preferences saved.");
           Router.render();
         })));
