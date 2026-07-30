@@ -77,9 +77,14 @@ button { font-family: inherit; }
 /* ---------- App shell ---------- */
 .app {
   height: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  max-height: 100vh;
+  max-height: 100dvh;
   display: flex;
   flex-direction: column;
   background: var(--color-background);
+  overflow: hidden;
 }
 
 /* ---------- Header ---------- */
@@ -140,15 +145,18 @@ button { font-family: inherit; }
 /* ---------- Scrolling view ---------- */
 .view {
   flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   scroll-behavior: smooth;
+  padding-bottom: calc(var(--tabbar-h, 58px) + var(--safe-bottom));
 }
+.app.nav-hidden .view { padding-bottom: var(--safe-bottom); }
 .view__inner {
   max-width: var(--maxw);
   margin: 0 auto;
-  padding: var(--space-4) var(--space-4) calc(var(--space-8) + var(--safe-bottom)) var(--space-4);
+  padding: var(--space-4) var(--space-4) var(--space-6) var(--space-4);
 }
 .view__inner > * { animation: viewIn 0.2s ease both; }
 
@@ -1153,55 +1161,114 @@ select:focus-visible {
 .hbtn:hover { background: var(--color-accent-soft); }
 
 .view__inner {
-  padding: var(--space-5) var(--space-4) calc(var(--space-8) + var(--safe-bottom)) var(--space-4);
+  padding: var(--space-5) var(--space-4) var(--space-6) var(--space-4);
 }
 
 .appnav {
-  flex: 0 0 auto;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  flex: 0 0 0;
+  height: auto;
+  min-height: 0;
+  margin: 0;
   min-height: calc(var(--tabbar-h) + var(--safe-bottom));
+  padding: 0;
   padding-bottom: var(--safe-bottom);
   border-top: 1px solid var(--color-divider);
-  background: rgba(249, 249, 249, 0.88);
+  border-radius: 0;
+  background: rgba(242, 242, 247, 0.94);
   -webkit-backdrop-filter: saturate(180%) blur(24px);
   backdrop-filter: saturate(180%) blur(24px);
-  z-index: 30;
+  box-shadow: none;
+  z-index: 40;
+  transform: translateZ(0);
 }
 .appnav.is-hidden { display: none; }
 .appnav__inner {
   max-width: 560px;
+  width: 100%;
   min-height: var(--tabbar-h);
   margin: 0 auto;
-  padding: 5px 8px 3px;
+  padding: 4px 4px 2px;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: center;
+  gap: 0;
 }
 .navbtn {
   appearance: none;
   min-width: 0;
-  min-height: 48px;
-  padding: 3px 2px;
+  min-height: 49px;
+  padding: 4px 2px 2px;
   border: 0;
+  border-radius: 0;
   background: transparent;
   color: var(--color-text-subtle);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 1px;
   cursor: pointer;
 }
-.navbtn .ic svg { width: 22px; height: 22px; stroke-width: 1.8; }
+.navbtn .ic svg { width: 24px; height: 24px; stroke-width: 1.7; }
 .navbtn > span:last-child {
   max-width: 100%;
   overflow: hidden;
   font-size: 10px;
-  font-weight: 600;
-  line-height: 1.1;
+  font-weight: 560;
+  line-height: 1.05;
+  letter-spacing: -0.08px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .navbtn.is-active { color: var(--color-accent); }
+
+/* iPhone 16 Pro (393pt) and similar compact phones */
+@media (max-width: 430px) {
+  .week-calendar--today-center .week-calendar__days,
+  .week-calendar--today-center .week-calendar__body {
+    grid-template-columns: 34px repeat(7, minmax(0, 1fr));
+  }
+  .week-calendar__day {
+    min-height: 48px;
+    padding: 5px 1px;
+  }
+  .week-calendar__day span { font-size: 9px; }
+  .week-calendar__day strong {
+    width: 24px;
+    height: 24px;
+    font-size: 12px;
+  }
+  .week-calendar__hour {
+    right: 3px;
+    font-size: 8px;
+  }
+  .week-calendar__event {
+    left: 1px;
+    right: 1px;
+    padding: 2px 3px;
+    font-size: 10px;
+  }
+  .week-calendar__event span { font-size: 8px; }
+  .week-calendar__event strong {
+    font-size: 10px;
+    line-height: 1.15;
+  }
+  .today-grid {
+    gap: 10px;
+  }
+  .today-tile {
+    min-height: 148px;
+    padding: 12px;
+  }
+  .navbtn > span:last-child { font-size: 9.5px; }
+  .page-title .h1 { font-size: 30px; }
+  .dashboard-calendar__title { font-size: 20px; }
+}
 
 .stack { gap: var(--space-5); }
 .page-title {
@@ -1897,7 +1964,7 @@ select:focus-visible {
   }
   html { color-scheme: dark; }
   .appheader,
-  .appnav { background: rgba(28, 28, 30, 0.82); }
+  .appnav { background: rgba(28, 28, 30, 0.92); }
   .week-calendar__canvas,
   .week-calendar__days { background: var(--color-surface-primary); }
   .finance-hero { background: linear-gradient(145deg, #1C1C1E 0%, #172231 100%); }
@@ -1924,7 +1991,7 @@ html[data-theme="dark"] {
   --shadow-card: 0 8px 30px rgba(0, 0, 0, 0.34);
 }
 html[data-theme="dark"] .appheader,
-html[data-theme="dark"] .appnav { background: rgba(28, 28, 30, 0.82); }
+html[data-theme="dark"] .appnav { background: rgba(28, 28, 30, 0.92); }
 html[data-theme="dark"] .week-calendar__canvas,
 html[data-theme="dark"] .week-calendar__days { background: var(--color-surface-primary); }
 html[data-theme="dark"] .finance-hero {
@@ -1950,7 +2017,7 @@ html[data-theme="light"] {
   --shadow-card: 0 8px 28px rgba(0, 0, 0, 0.07);
 }
 html[data-theme="light"] .appheader,
-html[data-theme="light"] .appnav { background: rgba(249, 249, 249, 0.88); }
+html[data-theme="light"] .appnav { background: rgba(242, 242, 247, 0.94); }
 html[data-theme="light"] .week-calendar__canvas,
 html[data-theme="light"] .week-calendar__days { background: #FFFFFF; }
 html[data-theme="light"] .finance-hero {
