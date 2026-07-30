@@ -499,11 +499,11 @@
     return row;
   }
 
-  async function addTransaction(monthKey, amount, note) {
+  async function addTransaction(monthKey, amount, note, whenTs) {
     var row = {
       id: uid("txn"),
       monthKey: monthKey,
-      ts: Date.now(),
+      ts: (typeof whenTs === "number" && whenTs > 0) ? whenTs : Date.now(),
       amount: Number(amount) || 0,
       note: String(note || "").trim()
     };

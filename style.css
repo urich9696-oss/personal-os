@@ -1481,6 +1481,7 @@ select:focus-visible {
   position: absolute;
   top: 13px;
   right: 13px;
+  z-index: 2;
   width: 30px;
   height: 30px;
   padding: 0;
@@ -1490,6 +1491,20 @@ select:focus-visible {
   color: var(--color-accent);
   display: grid;
   place-items: center;
+  cursor: pointer;
+}
+.today-tile__empty--action {
+  appearance: none;
+  width: 100%;
+  margin-top: auto;
+  padding: 10px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
   cursor: pointer;
 }
 .today-tile__add .ic svg { width: 17px; height: 17px; stroke-width: 2; }
@@ -1670,6 +1685,156 @@ select:focus-visible {
 }
 .quick-sheet__body { padding-top: var(--space-2); }
 .quick-sheet__body > .btnPrimary { width: 100%; margin-top: var(--space-4); }
+.quick-sheet__meta {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-muted);
+  font-size: 14px;
+  font-weight: 550;
+}
+.quick-sheet--large {
+  max-height: min(92vh, 860px);
+}
+@media (min-width: 760px) {
+  .sheet-overlay { align-items: center; }
+  .quick-sheet,
+  .quick-sheet--large {
+    max-height: min(86vh, 820px);
+    border-radius: 22px;
+  }
+}
+.day-chooser { display: grid; gap: 10px; }
+.day-chooser__chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+.day-chooser__chips::-webkit-scrollbar { display: none; }
+.day-chooser__chip {
+  appearance: none;
+  flex: 0 0 auto;
+  min-width: 72px;
+  min-height: 64px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-primary);
+  border-radius: 14px;
+  background: var(--color-surface-secondary);
+  color: var(--color-text-primary);
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  cursor: pointer;
+}
+.day-chooser__chip strong { font-size: 14px; font-weight: 650; }
+.day-chooser__weekday {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  text-transform: capitalize;
+}
+.day-chooser__chip.is-active {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+.day-chooser__chip.is-active .day-chooser__weekday { color: var(--color-accent); }
+.day-chooser__chip--other { min-width: 84px; font-size: 13px; font-weight: 600; }
+.day-chooser__custom .input { margin-top: 0; }
+.modern-time { display: grid; gap: 10px; }
+.modern-time__wheels {
+  min-height: 56px;
+  border: 1px solid var(--color-border-primary);
+  border-radius: 16px;
+  background: var(--color-surface-secondary);
+}
+.modern-time__quick { padding-bottom: 0; }
+.modern-time__custom-btn {
+  justify-self: start;
+  min-height: 36px;
+  padding-inline: 0;
+}
+.modern-time__native { margin-top: 0; }
+.toggle-row {
+  min-height: 48px;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--color-text-primary);
+  font-size: 16px;
+}
+.toggle-row__input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--color-accent);
+}
+.today-checklist {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+}
+.today-checklist__row {
+  appearance: none;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--color-divider);
+  background: transparent;
+  color: inherit;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+.today-checklist__row:first-child { border-top: 0; }
+.today-checklist__mark {
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 1.5px solid var(--color-border-primary);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  color: var(--color-accent);
+  flex: 0 0 auto;
+}
+.today-checklist__row.is-done .today-checklist__mark {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: #fff;
+}
+.today-checklist__copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.today-checklist__copy strong {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.today-checklist__row.is-done .today-checklist__copy strong {
+  text-decoration: line-through;
+  color: var(--color-text-muted);
+}
+.today-checklist__copy span {
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+.week-calendar__slot.is-press-hold,
+.week-calendar__day.is-press-hold {
+  background: var(--color-accent-soft);
+}
+.week-calendar__slot.is-press-hold-done,
+.week-calendar__day.is-press-hold-done {
+  background: rgba(0, 122, 255, 0.22);
+}
+
 @keyframes sheetFadeIn { from { opacity: 0; } }
 @keyframes sheetSlideIn { from { transform: translateY(24px); opacity: 0; } }
 

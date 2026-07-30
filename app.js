@@ -9,7 +9,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = "1.1.0";
+  var APP_VERSION = "1.2.0";
 
   function $(id) { return document.getElementById(id); }
 
@@ -103,6 +103,17 @@
       "Day of month": "Tag im Monat",
       "Appearance": "Darstellung",
       "All done for today": "Für heute alles erledigt",
+      "Tomorrow": "Morgen",
+      "Pick date": "Datum wählen",
+      "Custom time": "Eigene Uhrzeit",
+      "Hold to create": "Gedrückt halten zum Erstellen",
+      "New event": "Neuer Termin",
+      "All-day": "Ganztägig",
+      "Note": "Notiz",
+      "Progress": "Fortschritt",
+      "Add checklist item": "Checklist-Eintrag hinzufügen",
+      "Done": "Erledigt",
+      "Open": "Offen",
 
       // Module subtitles / instructions
       "Plan your day in time blocks. Load a template to start fast.": "Plane deinen Tag in Zeitblöcken. Lade eine Vorlage für einen schnellen Start.",
@@ -531,11 +542,12 @@
     toastTimer = setTimeout(function () { el.classList.remove("is-show"); }, 2200);
   }
 
-  function openQuickSheet(title, renderBody) {
+  function openQuickSheet(title, renderBody, options) {
+    options = options || {};
     var overlay = document.createElement("div");
     overlay.className = "sheet-overlay";
     var sheet = document.createElement("section");
-    sheet.className = "quick-sheet";
+    sheet.className = "quick-sheet" + (options.large ? " quick-sheet--large" : "");
     sheet.setAttribute("role", "dialog");
     sheet.setAttribute("aria-modal", "true");
     sheet.setAttribute("aria-label", title);
@@ -572,6 +584,626 @@
       var focusable = body.querySelector("input, textarea, select, button");
       if (focusable) focusable.focus();
     }, 30);
+  }
+
+  function normalizeHM(value, fallback) {
+    var mins = hmToMinutes(value);
+    if (mins === null) {
+      var fb = hmToMinutes(fallback);
+      return fb === null ? "09:00" : (pad2(Math.floor(fb / 60)) + ":" + pad2(fb % 60));
+    }
+    return pad2(Math.floor(mins / 60)) + ":" + pad2(mins % 60);
+  }
+
+  function buildDayChooser(selectedKey, onChange) {
+    var wrap = document.createElement("div");
+    wrap.className = "day-chooser";
+    var chips = document.createElement("div");
+    chips.className = "day-chooser__chips";
+    var customWrap = document.createElement("div");
+    customWrap.className = "day-chooser__custom";
+    var dateInput = makeInput("date", selectedKey);
+    var current = selectedKey;
+    var today = dayKey(new Date());
+    var tomorrow = dayKey(addDays(new Date(), 1));
+    var presets = [];
+    for (var i = 0; i < 7; i++) {
+      var d = addDays(new Date(), i);
+      presets.push({ key: dayKey(d), date: d });
+    }
+
+    function isPreset(key) {
+      for (var p = 0; p < presets.length; p++) if (presets[p].key === key) return true;
+      return false;
+    }
+
+    function renderChips() {
+      chips.innerHTML = "";
+      presets.forEach(function (preset) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "day-chooser__chip" + (current === preset.key ? " is-active" : "");
+        var weekday = document.createElement("span");
+        weekday.className = "day-chooser__weekday";
+        if (preset.key === today) weekday.textContent = tr("Today");
+        else if (preset.key === tomorrow) weekday.textContent = tr("Tomorrow");
+        else weekday.textContent = new Intl.DateTimeFormat(localeTag(), { weekday: "short" }).format(preset.date);
+        var dateLabel = document.createElement("strong");
+        dateLabel.textContent = new Intl.DateTimeFormat(localeTag(), { day: "numeric", month: "short" }).format(preset.date);
+        btn.appendChild(weekday);
+        btn.appendChild(dateLabel);
+        btn.onclick = function () {
+          current = preset.key;
+          dateInput.value = preset.key;
+          customWrap.hidden = true;
+          renderChips();
+          if (typeof onChange === "function") onChange(current);
+        };
+        chips.appendChild(btn);
+      });
+      var other = document.createElement("button");
+      other.type = "button";
+      other.className = "day-chooser__chip day-chooser__chip--other" + (!isPreset(current) ? " is-active" : "");
+      other.textContent = tr("Pick date");
+      other.onclick = function () {
+        customWrap.hidden = false;
+        dateInput.focus();
+        try { if (dateInput.showPicker) dateInput.showPicker(); } catch (e) {}
+      };
+      chips.appendChild(other);
+    }
+
+    dateInput.onchange = function () {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateInput.value)) return;
+      current = dateInput.value;
+      customWrap.hidden = isPreset(current);
+      renderChips();
+      if (typeof onChange === "function") onChange(current);
+    };
+
+    customWrap.hidden = isPreset(current);
+    customWrap.appendChild(dateInput);
+    wrap.appendChild(chips);
+    wrap.appendChild(customWrap);
+    renderChips();
+
+    return {
+      wrap: wrap,
+      getValue: function () { return current; },
+      setValue: function (key) {
+        current = key;
+        dateInput.value = key;
+        customWrap.hidden = isPreset(current);
+        renderChips();
+      }
+    };
+  }
+
+  function buildModernTimePicker(valueHM, onChange) {
+    var value = normalizeHM(valueHM, "09:00");
+    var wrap = document.createElement("div");
+    wrap.className = "modern-time";
+
+    var picker = document.createElement("div");
+    picker.className = "time-picker modern-time__wheels";
+
+    var hourSel = document.createElement("select");
+    hourSel.className = "time-picker__part";
+    for (var h = 0; h < 24; h++) {
+      var hourOpt = document.createElement("option");
+      hourOpt.value = pad2(h);
+      hourOpt.textContent = pad2(h);
+      hourSel.appendChild(hourOpt);
+    }
+
+    var sep = document.createElement("span");
+    sep.className = "time-picker__separator";
+    sep.textContent = ":";
+
+    var minSel = document.createElement("select");
+    minSel.className = "time-picker__part";
+    for (var m = 0; m < 60; m += 5) {
+      var minOpt = document.createElement("option");
+      minOpt.value = pad2(m);
+      minOpt.textContent = pad2(m);
+      minSel.appendChild(minOpt);
+    }
+
+    function ensureMinuteOption(mm) {
+      for (var i = 0; i < minSel.options.length; i++) {
+        if (minSel.options[i].value === mm) return;
+      }
+      var extra = document.createElement("option");
+      extra.value = mm;
+      extra.textContent = mm;
+      minSel.appendChild(extra);
+    }
+
+    function syncFromValue() {
+      var parts = value.split(":");
+      hourSel.value = parts[0];
+      ensureMinuteOption(parts[1] || "00");
+      minSel.value = parts[1] || "00";
+    }
+
+    function emit() {
+      value = hourSel.value + ":" + minSel.value;
+      native.value = value;
+      updateQuickActive();
+      if (typeof onChange === "function") onChange(value);
+    }
+
+    hourSel.onchange = emit;
+    minSel.onchange = emit;
+    picker.appendChild(hourSel);
+    picker.appendChild(sep);
+    picker.appendChild(minSel);
+
+    var quick = document.createElement("div");
+    quick.className = "modern-time__quick choice-chips";
+    ["08:00", "12:00", "18:00", "20:00"].forEach(function (t) {
+      var chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "choice-chip";
+      chip.textContent = t;
+      chip.onclick = function () {
+        value = t;
+        syncFromValue();
+        emit();
+      };
+      quick.appendChild(chip);
+    });
+
+    function updateQuickActive() {
+      var chips = quick.querySelectorAll(".choice-chip");
+      for (var i = 0; i < chips.length; i++) {
+        chips[i].classList.toggle("is-active", chips[i].textContent === value);
+      }
+    }
+
+    var customBtn = document.createElement("button");
+    customBtn.type = "button";
+    customBtn.className = "btnGhost modern-time__custom-btn";
+    customBtn.textContent = tr("Custom time");
+    var native = makeInput("time", value);
+    native.className = "input modern-time__native";
+    native.hidden = true;
+    customBtn.onclick = function () {
+      native.hidden = !native.hidden;
+      if (!native.hidden) {
+        try { if (native.showPicker) native.showPicker(); } catch (e) {}
+      }
+    };
+    native.onchange = function () {
+      value = normalizeHM(native.value, value);
+      syncFromValue();
+      emit();
+    };
+
+    wrap.appendChild(picker);
+    wrap.appendChild(quick);
+    wrap.appendChild(customBtn);
+    wrap.appendChild(native);
+    syncFromValue();
+    updateQuickActive();
+
+    return {
+      wrap: wrap,
+      getValue: function () { return value; },
+      setValue: function (v) {
+        value = normalizeHM(v, value);
+        syncFromValue();
+        updateQuickActive();
+      }
+    };
+  }
+
+  function bindPressHold(el, onClick, onHold, options) {
+    options = options || {};
+    var holdDelay = options.delay || 480;
+    var clickDelay = options.clickDelay || 280;
+    var moveThreshold = options.moveThreshold || 14;
+    var holdTimer = null;
+    var clickTimer = null;
+    var startX = 0;
+    var startY = 0;
+    var held = false;
+    var moved = false;
+    el.style.touchAction = "manipulation";
+    el.style.webkitUserSelect = "none";
+    el.style.userSelect = "none";
+    el.addEventListener("contextmenu", function (event) {
+      if (held || holdTimer) {
+        event.preventDefault();
+      }
+    });
+
+    function clearHoldTimer() {
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+      el.classList.remove("is-press-hold");
+    }
+
+    function clearClickTimer() {
+      if (clickTimer) {
+        clearTimeout(clickTimer);
+        clickTimer = null;
+      }
+    }
+
+    function fireHold() {
+      held = true;
+      clearHoldTimer();
+      clearClickTimer();
+      el.classList.add("is-press-hold-done");
+      setTimeout(function () { el.classList.remove("is-press-hold-done"); }, 200);
+      if (typeof onHold === "function") onHold();
+    }
+
+    el.addEventListener("pointerdown", function (event) {
+      if (typeof event.button === "number" && event.button !== 0) return;
+      held = false;
+      moved = false;
+      startX = event.clientX;
+      startY = event.clientY;
+      clearHoldTimer();
+      el.classList.add("is-press-hold");
+      holdTimer = setTimeout(fireHold, holdDelay);
+    });
+    el.addEventListener("pointermove", function (event) {
+      if (!holdTimer && !held) return;
+      if (Math.abs(event.clientX - startX) > moveThreshold || Math.abs(event.clientY - startY) > moveThreshold) {
+        moved = true;
+        clearHoldTimer();
+      }
+    });
+    el.addEventListener("pointerup", clearHoldTimer);
+    el.addEventListener("pointercancel", clearHoldTimer);
+    el.addEventListener("pointerleave", clearHoldTimer);
+
+    el.addEventListener("click", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (held || moved) {
+        held = false;
+        return;
+      }
+      clearClickTimer();
+      clickTimer = setTimeout(function () {
+        clickTimer = null;
+        if (typeof onClick === "function") onClick();
+      }, options.allowDoubleClick ? clickDelay : 0);
+    });
+
+    if (options.allowDoubleClick) {
+      el.addEventListener("dblclick", function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        clearClickTimer();
+        fireHold();
+      });
+    }
+  }
+
+  function appendExpenseCategoryChips(noteInput) {
+    var categories = document.createElement("div");
+    categories.className = "choice-chips";
+    ["Food", "Transport", "Home", "Health", "Leisure"].forEach(function (category) {
+      var chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "choice-chip";
+      chip.textContent = category;
+      chip.onclick = function () {
+        noteInput.value = category;
+        var chips = categories.querySelectorAll(".choice-chip");
+        for (var ci = 0; ci < chips.length; ci++) chips[ci].classList.toggle("is-active", chips[ci] === chip);
+      };
+      categories.appendChild(chip);
+    });
+    return categories;
+  }
+
+  function openReminderComposer(options) {
+    options = options || {};
+    var initialDay = options.dayKey || dayKey(new Date());
+    var now = new Date();
+    var initialTime = normalizeHM(
+      options.time,
+      pad2(Math.min(23, now.getHours() + 1)) + ":00"
+    );
+    openQuickSheet(options.title || tr("Add Reminder"), function (body, close) {
+      var titleField = labeledInput("Title", options.reminderTitle || "", "e.g., Call the dentist");
+      var dayChooser = buildDayChooser(initialDay, function () {});
+      var timePicker = buildModernTimePicker(initialTime, function () {});
+      var noteField = labeledTextarea("Note", options.note || "", "Optional details");
+      var save = document.createElement("button");
+      save.type = "button";
+      save.className = "btnPrimary";
+      save.textContent = options.reminderId ? tr("Save Changes") : tr("Add Reminder");
+      save.onclick = async function () {
+        try {
+          var timeValue = timePicker.getValue();
+          if (hmToMinutes(timeValue) === null) throw new Error("Valid time required");
+          var endValue = options.end && hmToMinutes(options.end) > hmToMinutes(timeValue)
+            ? normalizeHM(options.end, addMinutesToHM(timeValue, 60))
+            : addMinutesToHM(timeValue, 60);
+          if (options.reminderId) {
+            await DB.updateReminder(options.reminderId, {
+              dayKey: dayChooser.getValue(),
+              time: timeValue,
+              end: endValue,
+              title: titleField.input.value,
+              note: noteField.textarea.value
+            });
+            toast("Entry updated.");
+          } else {
+            await DB.addReminder(
+              dayChooser.getValue(), timeValue, endValue,
+              titleField.input.value, noteField.textarea.value
+            );
+            toast("Reminder added.");
+          }
+          close();
+          if (typeof options.onSaved === "function") options.onSaved(dayChooser.getValue());
+          else Router.render();
+        } catch (e) {
+          toast(e && e.message === "Reminder title required" ? "Title required." : (e && e.message ? e.message : "Add failed."));
+        }
+      };
+      body.appendChild(titleField.wrap);
+      body.appendChild(fieldWrap("Date", dayChooser.wrap));
+      body.appendChild(fieldWrap("Time", timePicker.wrap));
+      body.appendChild(noteField.wrap);
+      body.appendChild(save);
+    });
+  }
+
+  function openJournalComposer(existingMorning, existingEvening, onSaved) {
+    openQuickSheet(tr("Journal"), function (body, close) {
+      body.parentElement.classList.add("quick-sheet--large");
+      var mode = "morning";
+      var fieldsHost = document.createElement("div");
+      fieldsHost.className = "stack journal-quick-fields";
+
+      function renderFields() {
+        fieldsHost.innerHTML = "";
+        if (mode === "morning") {
+          var existing = existingMorning && existingMorning.payload ? existingMorning.payload : (existingMorning || {});
+          var gratitude = labeledTextarea("Gratitude", existing.gratitude || "", "Write 3 things you’re grateful for.");
+          var focus = labeledTextarea("Primary Focus", existing.focus || "", "What matters most today?");
+          var intention = labeledTextarea("Intention", existing.intention || "", "Who do you choose to be today?");
+          fieldsHost.appendChild(gratitude.wrap);
+          fieldsHost.appendChild(focus.wrap);
+          fieldsHost.appendChild(intention.wrap);
+          fieldsHost._collect = function () {
+            return {
+              focus: focus.textarea.value.trim(),
+              gratitude: gratitude.textarea.value.trim(),
+              intention: intention.textarea.value.trim()
+            };
+          };
+        } else {
+          var evening = existingEvening && existingEvening.payload ? existingEvening.payload : (existingEvening || {});
+          var wins = labeledTextarea("Wins", evening.wins || "", "What went well today?");
+          var lessons = labeledTextarea("Lessons", evening.lessons || "", "What did you learn today?");
+          var q1 = labeledTextarea("One thing for tomorrow", evening.master1 || "",
+            "What is the one thing that will make tomorrow better?");
+          var q2 = labeledTextarea("Master Question 2", evening.master2 || "",
+            "Did I invest my time and attention into assets (skills, health, relationships), or did I drift into liabilities (distraction, impulse, comfort)?");
+          var q3 = labeledTextarea("Master Question 3", evening.master3 || "",
+            "What did I do today that increases my freedom and future options — and what must I stop doing?");
+          var q4 = labeledTextarea("Master Question 4", evening.master4 || "",
+            "If today repeated for 100 days, would my life improve or decay — and what is the one change I commit to tomorrow?");
+          fieldsHost.appendChild(wins.wrap);
+          fieldsHost.appendChild(lessons.wrap);
+          fieldsHost.appendChild(q1.wrap);
+          var advanced = document.createElement("details");
+          advanced.className = "journal-advanced";
+          var advancedTitle = document.createElement("summary");
+          advancedTitle.textContent = tr("Advanced reflection");
+          advanced.appendChild(advancedTitle);
+          advanced.appendChild(q2.wrap);
+          advanced.appendChild(q3.wrap);
+          advanced.appendChild(q4.wrap);
+          fieldsHost.appendChild(advanced);
+          fieldsHost._collect = function () {
+            return {
+              wins: wins.textarea.value.trim(),
+              lessons: lessons.textarea.value.trim(),
+              master1: q1.textarea.value.trim(),
+              master2: q2.textarea.value.trim(),
+              master3: q3.textarea.value.trim(),
+              master4: q4.textarea.value.trim()
+            };
+          };
+        }
+      }
+
+      var seg = segmented("morning", [
+        { key: "morning", label: "Morning" },
+        { key: "evening", label: "Evening" }
+      ], function (key) {
+        mode = key;
+        renderFields();
+        save.textContent = mode === "morning" ? tr("Save Morning") : tr("Save Evening");
+      });
+      var save = document.createElement("button");
+      save.type = "button";
+      save.className = "btnPrimary";
+      save.textContent = tr("Save Morning");
+      save.onclick = async function () {
+        try {
+          var payload = fieldsHost._collect ? fieldsHost._collect() : {};
+          if (mode === "morning") {
+            await State.saveMorning(payload);
+            toast("Morning saved.");
+          } else {
+            await State.saveEvening(payload);
+            toast("Evening saved.");
+          }
+          close();
+          if (typeof onSaved === "function") onSaved();
+          else Router.render();
+        } catch (e) { toast("Save failed."); }
+      };
+      body.appendChild(seg.el);
+      body.appendChild(fieldsHost);
+      body.appendChild(save);
+      renderFields();
+    }, { large: true });
+  }
+
+  function openChecklistComposer(onSaved) {
+    openQuickSheet(tr("Add checklist item"), function (body, close) {
+      body.parentElement.classList.add("quick-sheet--large");
+      var todayDate = parseDayKey(State.s.today) || new Date();
+      var habitName = labeledInput("Scheduled Routine", "", "e.g., Shopping list");
+      var recurrenceDayWrap;
+      var recurrenceMonthWrap;
+      var habitRecurrence = makeSelect([
+        { code: "daily", label: tr("Daily") },
+        { code: "weekly", label: tr("Weekly") },
+        { code: "monthly", label: tr("Monthly") }
+      ], "weekly", function (value) {
+        if (recurrenceDayWrap) recurrenceDayWrap.style.display = value === "weekly" ? "" : "none";
+        if (recurrenceMonthWrap) recurrenceMonthWrap.style.display = value === "monthly" ? "" : "none";
+      });
+      var habitDay = makeSelect(weekdayOptions(), String(todayDate.getDay()), function () {});
+      var habitMonthday = makeInput("number", String(todayDate.getDate()), "", { min: "1", max: "31", step: "1" });
+      var suggestedStart = pad2(Math.min(22, todayDate.getHours() + 1)) + ":00";
+      var habitStart = buildModernTimePicker(suggestedStart, function (value) {
+        habitEnd.setValue(addMinutesToHM(value, 60));
+      });
+      var habitEnd = buildModernTimePicker(addMinutesToHM(suggestedStart, 60), function () {});
+      var addHabitBtn = document.createElement("button");
+      addHabitBtn.className = "btnGhost";
+      addHabitBtn.type = "button";
+      addHabitBtn.textContent = tr("Add Habit");
+      addHabitBtn.onclick = async function () {
+        try {
+          await State.addHabit(
+            habitName.input.value, habitRecurrence.value, habitDay.value,
+            habitMonthday.value, habitStart.getValue(), habitEnd.getValue()
+          );
+          close();
+          toast("Habit added.");
+          if (typeof onSaved === "function") onSaved();
+          else Router.render();
+        } catch (e) { toast("Habit name required."); }
+      };
+
+      body.appendChild(habitName.wrap);
+      body.appendChild(fieldWrap("Repeat", habitRecurrence));
+      recurrenceDayWrap = fieldWrap("Weekday", habitDay);
+      recurrenceMonthWrap = fieldWrap("Day of month", habitMonthday);
+      recurrenceMonthWrap.style.display = "none";
+      body.appendChild(recurrenceDayWrap);
+      body.appendChild(recurrenceMonthWrap);
+      body.appendChild(fieldWrap("Start", habitStart.wrap));
+      body.appendChild(fieldWrap("End", habitEnd.wrap));
+      body.appendChild(addHabitBtn);
+
+      var hr = document.createElement("hr");
+      hr.className = "hr";
+      body.appendChild(hr);
+
+      var taskName = labeledInput("New Daily Task", "", "e.g., Admin (15 min)");
+      var taskCat = labeledInput("Category", "General", "e.g., Mobility / Admin / Home");
+      var addTaskBtn = document.createElement("button");
+      addTaskBtn.className = "btnPrimary";
+      addTaskBtn.type = "button";
+      addTaskBtn.textContent = tr("Add Task");
+      addTaskBtn.onclick = async function () {
+        try {
+          await State.addTask(taskName.input.value, taskCat.input.value);
+          close();
+          toast("Task added.");
+          if (typeof onSaved === "function") onSaved();
+          else Router.render();
+        } catch (e) { toast("Task name required."); }
+      };
+      body.appendChild(taskName.wrap);
+      body.appendChild(taskCat.wrap);
+      body.appendChild(addTaskBtn);
+    }, { large: true });
+  }
+
+  function openExpenseComposer(onSaved) {
+    var now = new Date();
+    openQuickSheet(tr("Add Expense"), function (body, close) {
+      var amtI = makeInput("number", "", "0.00", { min: "0", step: "0.01", inputmode: "decimal" });
+      var noteI = makeInput("text", "", "e.g., Groceries");
+      var dayChooser = buildDayChooser(dayKey(now), function () {});
+      var save = document.createElement("button");
+      save.type = "button";
+      save.className = "btnPrimary";
+      save.textContent = tr("Add Expense");
+      save.onclick = async function () {
+        try {
+          var selected = parseDayKey(dayChooser.getValue()) || now;
+          var mk = monthKey(selected);
+          var whenTs = new Date(
+            selected.getFullYear(), selected.getMonth(), selected.getDate(),
+            now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds()
+          ).getTime();
+          await DB.addTransaction(mk, amtI.value, noteI.value, whenTs);
+          close();
+          toast("Expense added.");
+          if (typeof onSaved === "function") onSaved();
+          else Router.render();
+        } catch (e) { toast(e && e.message ? e.message : "Add failed."); }
+      };
+      body.appendChild(fieldWrap("Amount", amtI));
+      body.appendChild(fieldWrap("Note", noteI));
+      body.appendChild(appendExpenseCategoryChips(noteI));
+      body.appendChild(fieldWrap("Date", dayChooser.wrap));
+      body.appendChild(save);
+    });
+  }
+
+  function openCalendarEventComposer(options) {
+    options = options || {};
+    var selectedDay = options.dayKey || dayKey(new Date());
+    var initialTime = normalizeHM(options.time, "09:00");
+    var selectedDate = parseDayKey(selectedDay) || new Date();
+    openQuickSheet(tr("New event"), function (body, close) {
+      var titleField = labeledInput("Title", "", "e.g., Focus block");
+      var dateInfo = document.createElement("div");
+      dateInfo.className = "quick-sheet__meta";
+      dateInfo.textContent = formatNiceDate(selectedDate);
+      var timePicker = buildModernTimePicker(initialTime, function () {});
+      var noteField = labeledTextarea("Note", "", "Optional details");
+      var save = document.createElement("button");
+      save.type = "button";
+      save.className = "btnPrimary";
+      save.textContent = tr("Add an entry");
+      save.onclick = async function () {
+        try {
+          var timeValue = timePicker.getValue();
+          if (hmToMinutes(timeValue) === null) throw new Error("Valid time required");
+          var endValue = addMinutesToHM(timeValue, 60);
+          await DB.addReminder(
+            selectedDay, timeValue, endValue,
+            titleField.input.value, noteField.textarea.value
+          );
+          close();
+          toast("Reminder added.");
+          if (typeof options.onSaved === "function") options.onSaved(selectedDay);
+          else Router.render();
+        } catch (e) {
+          toast(e && e.message === "Reminder title required"
+            ? "Title required."
+            : (e && e.message ? e.message : "Add failed."));
+        }
+      };
+      body.appendChild(titleField.wrap);
+      body.appendChild(dateInfo);
+      body.appendChild(fieldWrap("Time", timePicker.wrap));
+      body.appendChild(noteField.wrap);
+      body.appendChild(save);
+    });
   }
 
   // ---------- View timers (cleared on every route render) ----------
@@ -1554,7 +2186,7 @@
 
     var hint = document.createElement("div");
     hint.className = "week-calendar__hint";
-    hint.textContent = tr("Tap an hour to add an entry.");
+    hint.textContent = tr("Hold to create");
     card.appendChild(hint);
 
     var scroll = document.createElement("div");
@@ -1572,7 +2204,18 @@
       var button = document.createElement("button");
       button.type = "button";
       button.className = "week-calendar__day" + (key === today ? " is-today" : "");
-      button.onclick = function () { Router.go("calendar", { day: key }); };
+      bindPressHold(
+        button,
+        function () { Router.go("calendar", { day: key }); },
+        function () {
+          openCalendarEventComposer({
+            dayKey: key,
+            time: pad2(Math.min(22, nowDate.getHours() + 1)) + ":00",
+            onSaved: function () { Router.render(); }
+          });
+        },
+        { allowDoubleClick: true, delay: 500 }
+      );
       var weekday = document.createElement("span");
       weekday.textContent = new Intl.DateTimeFormat(localeTag(), { weekday: "short" }).format(date);
       var number = document.createElement("strong");
@@ -1608,9 +2251,21 @@
           slot.className = "week-calendar__slot";
           slot.style.top = ((selectedHour - startHour) * hourHeight) + "px";
           slot.setAttribute("aria-label", formatNiceDate(date) + " " + pad2(selectedHour) + ":00");
-          slot.onclick = function () {
-            Router.go("calendar", { day: key, time: pad2(selectedHour) + ":00" });
-          };
+          bindPressHold(
+            slot,
+            function () {
+              Router.go("calendar", { day: key, time: pad2(selectedHour) + ":00" });
+            },
+            function () {
+              openCalendarEventComposer({
+                dayKey: key,
+                time: pad2(selectedHour) + ":00",
+                end: addMinutesToHM(pad2(selectedHour) + ":00", 60),
+                onSaved: function () { Router.render(); }
+              });
+            },
+            { allowDoubleClick: true, delay: 500 }
+          );
           column.appendChild(slot);
         })(slotHour);
       }
@@ -1802,43 +2457,42 @@
         button.className = "today-tile__add";
         button.setAttribute("aria-label", label);
         button.appendChild(svgIcon("plus"));
-        button.onclick = onClick;
+        button.onclick = function (event) {
+          event.preventDefault();
+          event.stopPropagation();
+          onClick(event);
+        };
         tile.appendChild(button);
+      }
+
+      function openTodayReminderSheet(reminder) {
+        openReminderComposer({
+          reminderId: reminder ? reminder.id : null,
+          title: reminder ? tr("Edit Entry") : tr("Add Reminder"),
+          dayKey: reminder ? reminder.dayKey : today,
+          time: reminder && reminder.time
+            ? reminder.time
+            : (pad2(Math.min(23, nowD.getHours() + 1)) + ":00"),
+          end: reminder ? reminder.end : "",
+          reminderTitle: reminder ? reminder.title : "",
+          note: reminder ? (reminder.note || "") : "",
+          onSaved: function () { Router.render(); }
+        });
       }
 
       var reminderTile = makeTodayTile(tr("Reminder"), "list", "calendar");
       reminderTile.classList.add("today-tile--reminders");
-      addQuickButton(reminderTile, tr("Add Reminder"), function () {
-        openQuickSheet(tr("Add Reminder"), function (body, close) {
-          var titleField = labeledInput("Title", "", "e.g., Call the dentist");
-          var quickStart = makeInput("time", pad2(Math.min(23, nowD.getHours() + 1)) + ":00");
-          var quickEnd = makeInput("time", addMinutesToHM(quickStart.value, 60));
-          quickStart.onchange = function () { quickEnd.value = addMinutesToHM(quickStart.value, 60); };
-          var quickTimes = document.createElement("div");
-          quickTimes.className = "row";
-          quickTimes.appendChild(fieldWrap("Start", quickStart));
-          quickTimes.appendChild(fieldWrap("End", quickEnd));
-          var save = document.createElement("button");
-          save.type = "button";
-          save.className = "btnPrimary";
-          save.textContent = tr("Add Reminder");
-          save.onclick = async function () {
-            try {
-              await DB.addReminder(today, quickStart.value, quickEnd.value, titleField.input.value, "");
-              close();
-              toast("Reminder added.");
-              Router.render();
-            } catch (e) { toast("Title required."); }
-          };
-          body.appendChild(titleField.wrap);
-          body.appendChild(quickTimes);
-          body.appendChild(save);
-        });
+      // Keep list navigation on the title, but quick-add never leaves Today.
+      addQuickButton(reminderTile, tr("Add Reminder"), function (event) {
+        if (event && event.stopPropagation) event.stopPropagation();
+        openTodayReminderSheet(null);
       });
       if (!todayReminders.length) {
-        var reminderEmpty = document.createElement("div");
-        reminderEmpty.className = "today-tile__empty";
-        reminderEmpty.textContent = tr("All done for today");
+        var reminderEmpty = document.createElement("button");
+        reminderEmpty.type = "button";
+        reminderEmpty.className = "today-tile__empty today-tile__empty--action";
+        reminderEmpty.textContent = tr("Add Reminder");
+        reminderEmpty.onclick = function () { openTodayReminderSheet(null); };
         reminderTile.appendChild(reminderEmpty);
       } else {
         todayReminders.slice(0, 3).forEach(function (reminder) {
@@ -1848,7 +2502,7 @@
           reminderCopy.type = "button";
           reminderCopy.className = "today-reminder__copy";
           reminderCopy.textContent = (reminder.time ? reminder.time + " · " : "") + reminder.title;
-          reminderCopy.onclick = function () { Router.go("calendar", { day: today }); };
+          reminderCopy.onclick = function () { openTodayReminderSheet(reminder); };
           var complete = document.createElement("button");
           complete.type = "button";
           complete.className = "today-reminder__complete";
@@ -1867,89 +2521,85 @@
       todayGrid.appendChild(reminderTile);
 
       var routineTile = makeTodayTile(tr("Routines"), "maintenance", "maintenance");
-      addQuickButton(routineTile, tr("Scheduled Routine"), function () {
-        openQuickSheet(tr("Scheduled Routine"), function (body, close) {
-          var routineName = labeledInput("Name", "", "e.g., Shopping");
-          var quickDayWrap;
-          var quickMonthWrap;
-          var quickRecurrence = makeSelect([
-            { code: "daily", label: tr("Daily") },
-            { code: "weekly", label: tr("Weekly") },
-            { code: "monthly", label: tr("Monthly") }
-          ], "weekly", function (value) {
-            if (quickDayWrap) quickDayWrap.style.display = value === "weekly" ? "" : "none";
-            if (quickMonthWrap) quickMonthWrap.style.display = value === "monthly" ? "" : "none";
-          });
-          var quickDay = makeSelect(weekdayOptions(), String(nowD.getDay()), function () {});
-          var quickMonthday = makeInput("number", String(nowD.getDate()), "", { min: "1", max: "31" });
-          var quickStart = makeInput("time", pad2(Math.min(23, nowD.getHours() + 1)) + ":00");
-          var quickEnd = makeInput("time", addMinutesToHM(quickStart.value, 60));
-          quickStart.onchange = function () { quickEnd.value = addMinutesToHM(quickStart.value, 60); };
-          var quickTimes = document.createElement("div");
-          quickTimes.className = "row";
-          quickTimes.appendChild(fieldWrap("Start", quickStart));
-          quickTimes.appendChild(fieldWrap("End", quickEnd));
-          var save = document.createElement("button");
-          save.type = "button";
-          save.className = "btnPrimary";
-          save.textContent = tr("Add Habit");
-          save.onclick = async function () {
-            try {
-              await State.addHabit(
-                routineName.input.value, quickRecurrence.value, quickDay.value,
-                quickMonthday.value, quickStart.value, quickEnd.value
-              );
-              close();
-              toast("Habit added.");
-              Router.render();
-            } catch (e) { toast("Habit name required."); }
-          };
-          body.appendChild(routineName.wrap);
-          body.appendChild(fieldWrap("Repeat", quickRecurrence));
-          quickDayWrap = fieldWrap("Weekday", quickDay);
-          quickMonthWrap = fieldWrap("Day of month", quickMonthday);
-          quickMonthWrap.style.display = "none";
-          body.appendChild(quickDayWrap);
-          body.appendChild(quickMonthWrap);
-          body.appendChild(quickTimes);
-          body.appendChild(save);
-        });
+      routineTile.classList.add("today-tile--checklist");
+      addQuickButton(routineTile, tr("Add checklist item"), function () {
+        openChecklistComposer(function () { Router.render(); });
       });
-      var routineValue = document.createElement("div");
-      routineValue.className = "today-tile__next";
-      routineValue.textContent = nextRoutine ? nextRoutine.routine.name : tr("No active items yet");
-      var routineMeta = document.createElement("div");
-      routineMeta.className = "today-tile__meta";
-      routineMeta.textContent = nextRoutine
-        ? ((dayKey(nextRoutine.date) === today ? tr("Today") : formatNiceDate(nextRoutine.date))
-          + " · " + nextRoutine.routine.start + "–" + (nextRoutine.routine.end || addMinutesToHM(nextRoutine.routine.start, 60)))
-        : tr("Add Items");
-      routineTile.appendChild(routineValue);
-      routineTile.appendChild(routineMeta);
+      var checklistHabits = State.s.habits.filter(function (h) {
+        return !!h.active && routineOccursOnDate(h, nowD);
+      });
+      var checklistTasks = State.s.tasks.filter(function (t) { return !!t.active; });
+      var checklistTotal = checklistHabits.length + checklistTasks.length;
+      var checklistDone = 0;
+      checklistHabits.forEach(function (habit) {
+        if (State.isTargetChecked("habit", habit.id)) checklistDone++;
+      });
+      checklistTasks.forEach(function (task) {
+        if (State.isTargetChecked("task", task.id)) checklistDone++;
+      });
+      var checklistProgress = document.createElement("div");
+      checklistProgress.className = "today-tile__meta";
+      checklistProgress.textContent = checklistTotal
+        ? (tr("Progress") + " · " + checklistDone + "/" + checklistTotal)
+        : tr("No active items yet");
+      routineTile.appendChild(checklistProgress);
+      if (!checklistTotal) {
+        var checklistEmpty = document.createElement("div");
+        checklistEmpty.className = "today-tile__empty";
+        checklistEmpty.textContent = tr("Add Items");
+        routineTile.appendChild(checklistEmpty);
+      } else {
+        var checklistList = document.createElement("div");
+        checklistList.className = "today-checklist";
+        function appendCheckItem(kind, id, name, meta) {
+          var done = State.isTargetChecked(kind, id);
+          var row = document.createElement("button");
+          row.type = "button";
+          row.className = "today-checklist__row" + (done ? " is-done" : "");
+          row.setAttribute("aria-pressed", done ? "true" : "false");
+          var mark = document.createElement("span");
+          mark.className = "today-checklist__mark";
+          mark.textContent = done ? "✓" : "○";
+          var copy = document.createElement("span");
+          copy.className = "today-checklist__copy";
+          var titleEl = document.createElement("strong");
+          titleEl.textContent = name;
+          var metaEl = document.createElement("span");
+          metaEl.textContent = meta || (done ? tr("Done") : tr("Open"));
+          copy.appendChild(titleEl);
+          copy.appendChild(metaEl);
+          row.appendChild(mark);
+          row.appendChild(copy);
+          row.onclick = async function () {
+            try {
+              await State.toggleCheck(kind, id, !done);
+              toast(done ? "Unchecked." : "Checked.");
+              Router.render();
+            } catch (e) { toast("Update failed."); }
+          };
+          checklistList.appendChild(row);
+        }
+        checklistHabits.slice(0, 4).forEach(function (habit) {
+          appendCheckItem(
+            "habit",
+            habit.id,
+            habit.name,
+            habit.start
+              ? (habit.start + " – " + (habit.end || addMinutesToHM(habit.start, 60)))
+              : "Habit"
+          );
+        });
+        var remainingSlots = Math.max(0, 4 - Math.min(4, checklistHabits.length));
+        checklistTasks.slice(0, remainingSlots).forEach(function (task) {
+          appendCheckItem("task", task.id, task.name, task.category || "Task");
+        });
+        routineTile.appendChild(checklistList);
+      }
       todayGrid.appendChild(routineTile);
 
       var journalTile = makeTodayTile(tr("Journal"), "journal", "alignment");
       addQuickButton(journalTile, tr("Journal"), function () {
-        openQuickSheet(tr("Journal"), function (body, close) {
-          var existing = mJournal && mJournal.payload ? mJournal.payload : {};
-          var focusField = labeledTextarea("Primary Focus", existing.focus || "", "What matters most today?");
-          var save = document.createElement("button");
-          save.type = "button";
-          save.className = "btnPrimary";
-          save.textContent = tr("Save Morning");
-          save.onclick = async function () {
-            await State.saveMorning({
-              focus: focusField.textarea.value.trim(),
-              gratitude: existing.gratitude || "",
-              intention: existing.intention || ""
-            });
-            close();
-            toast("Morning saved.");
-            Router.render();
-          };
-          body.appendChild(focusField.wrap);
-          body.appendChild(save);
-        });
+        openJournalComposer(mJournal, eJournal, function () { Router.render(); });
       });
       var journalValue = document.createElement("div");
       journalValue.className = "today-tile__status";
@@ -1960,6 +2610,9 @@
 
       var financeTile = makeTodayTile("Finance", "finance", "finance");
       financeTile.classList.add("today-tile--finance");
+      addQuickButton(financeTile, tr("Add Expense"), function () {
+        openExpenseComposer(function () { Router.render(); });
+      });
       if (financeSlices.length) {
         financeTile.appendChild(pieChart(financeSlices));
       } else {
@@ -2809,9 +3462,15 @@
       var initialStart = editingEvent ? (editingEvent.time || defaultStart) : defaultStart;
       var initialEnd = editingEvent ? eventEnd(editingEvent) : addMinutesToHM(defaultStart, 60);
       var titleInput = makeInput("text", editingEvent ? editingEvent.title : "", tr("e.g., Call the dentist"));
-      var dateInput = makeInput("date", editingEvent ? editingEvent.dayKey : selectedDay);
-      var timeInput = makeInput("time", initialStart);
-      var endInput = makeInput("time", initialEnd);
+      var dayChooser = buildDayChooser(editingEvent ? editingEvent.dayKey : selectedDay, function () {});
+      var endWasEdited = !!editingEvent;
+      var startPicker = buildModernTimePicker(initialStart, function (value) {
+        if (!endWasEdited || hmToMinutes(endPicker.getValue()) <= hmToMinutes(value)) {
+          endPicker.setValue(addMinutesToHM(value, 60));
+          endWasEdited = false;
+        }
+      });
+      var endPicker = buildModernTimePicker(initialEnd, function () { endWasEdited = true; });
       var noteInput = labeledTextarea("Note", editingEvent ? editingEvent.note : "", "Optional details");
       var entryType = editingEvent ? editingEvent.type : "reminder";
       if (!editingEvent) {
@@ -2824,21 +3483,10 @@
         });
         addCard.appendChild(entryTypeControl.el);
       }
-      var endWasEdited = !!editingEvent;
-      timeInput.onchange = function () {
-        if (!endWasEdited || hmToMinutes(endInput.value) <= hmToMinutes(timeInput.value)) {
-          endInput.value = addMinutesToHM(timeInput.value, 60);
-          endWasEdited = false;
-        }
-      };
-      endInput.onchange = function () { endWasEdited = true; };
       addCard.appendChild(fieldWrap("Title", titleInput));
-      addCard.appendChild(fieldWrap("Date", dateInput));
-      var entryTimeRow = document.createElement("div");
-      entryTimeRow.className = "row";
-      entryTimeRow.appendChild(fieldWrap("Start", timeInput));
-      entryTimeRow.appendChild(fieldWrap("End", endInput));
-      addCard.appendChild(entryTimeRow);
+      addCard.appendChild(fieldWrap("Date", dayChooser.wrap));
+      addCard.appendChild(fieldWrap("Start", startPicker.wrap));
+      addCard.appendChild(fieldWrap("End", endPicker.wrap));
       if (!editingEvent || editingEvent.type === "reminder") addCard.appendChild(noteInput.wrap);
       addCard.appendChild(spacer(12));
       var addReminderButton = document.createElement("button");
@@ -2847,31 +3495,34 @@
       addReminderButton.textContent = editingEvent ? tr("Save Changes") : tr("Add an entry");
       addReminderButton.onclick = async function () {
         try {
-          var startMinutes = hmToMinutes(timeInput.value);
-          var endMinutes = hmToMinutes(endInput.value);
+          var selectedDateValue = dayChooser.getValue();
+          var startValue = startPicker.getValue();
+          var endValue = endPicker.getValue();
+          var startMinutes = hmToMinutes(startValue);
+          var endMinutes = hmToMinutes(endValue);
           if (startMinutes === null || endMinutes === null || endMinutes <= startMinutes) {
             throw new Error("End time must be after start time");
           }
           if (editingEvent && editingEvent.type === "block") {
             await DB.updateBlock(editingEvent.id, {
-              dayKey: dateInput.value, start: timeInput.value,
-              end: endInput.value, title: titleInput.value
+              dayKey: selectedDateValue, start: startValue,
+              end: endValue, title: titleInput.value
             });
           } else if (editingEvent) {
             await DB.updateReminder(editingEvent.id, {
-              dayKey: dateInput.value, time: timeInput.value, end: endInput.value,
+              dayKey: selectedDateValue, time: startValue, end: endValue,
               title: titleInput.value, note: noteInput.textarea.value
             });
           } else if (entryType === "block") {
-            await DB.addBlock(dateInput.value, timeInput.value, endInput.value, titleInput.value);
+            await DB.addBlock(selectedDateValue, startValue, endValue, titleInput.value);
           } else {
             await DB.addReminder(
-              dateInput.value, timeInput.value, endInput.value,
+              selectedDateValue, startValue, endValue,
               titleInput.value, noteInput.textarea.value
             );
           }
           toast(editingEvent ? "Entry updated." : "Reminder added.");
-          Router.go("calendar", { day: dateInput.value });
+          Router.go("calendar", { day: selectedDateValue });
         } catch (e) {
           toast(e && e.message === "Reminder title required" ? "Title required." : (e && e.message ? e.message : "Add failed."));
         }
@@ -3156,21 +3807,7 @@
       var noteI = makeInput("text", "", "e.g., Groceries");
       expCard.appendChild(fieldWrap("Amount", amtI));
       expCard.appendChild(fieldWrap("Note", noteI));
-      var categories = document.createElement("div");
-      categories.className = "choice-chips";
-      ["Food", "Transport", "Home", "Health", "Leisure"].forEach(function (category) {
-        var chip = document.createElement("button");
-        chip.type = "button";
-        chip.className = "choice-chip";
-        chip.textContent = category;
-        chip.onclick = function () {
-          noteI.value = category;
-          var chips = categories.querySelectorAll(".choice-chip");
-          for (var ci = 0; ci < chips.length; ci++) chips[ci].classList.toggle("is-active", chips[ci] === chip);
-        };
-        categories.appendChild(chip);
-      });
-      expCard.appendChild(categories);
+      expCard.appendChild(appendExpenseCategoryChips(noteI));
       expCard.appendChild(spacer(12));
       var addE = document.createElement("button");
       addE.className = "btnPrimary";
